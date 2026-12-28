@@ -1,0 +1,1287 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<meta charset="utf-8">
+<title>Rail Builder</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a planner's light table. The map fills the left; a working panel sits right (stacks below on phones). Tools float on the map like a drafting palette. */
+:root{
+  --bg:#E7ECEA; --land:#FBFCFB; --water:#D9E4E1; --foreign:#EEF1EF; --edge:#C3CEC9; --fg:#17211D; --muted:#5A6863; --rule:#D3DBD7; --panel:#F6F8F7; --chip:#FFFFFF;
+  --sel:#E0900A; --good:#1F8A5B; --bad:#B3261E;
+  --display:"Overpass","Arial Narrow","Helvetica Neue",Arial,sans-serif; --mono:"Overpass Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E1412; --land:#18211E; --water:#0B110F; --foreign:#131B18; --edge:#2E3A35; --fg:#E5ECE8; --muted:#94A49E; --rule:#2A3531; --panel:#131B18; --chip:#1B2521;
+  --sel:#F5B83D; --good:#4FC08D; --bad:#FF8A80; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E1412; --land:#18211E; --water:#0B110F; --foreign:#131B18; --edge:#2E3A35; --fg:#E5ECE8; --muted:#94A49E; --rule:#2A3531; --panel:#131B18; --chip:#1B2521;
+  --sel:#F5B83D; --good:#4FC08D; --bad:#FF8A80; color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--display);font-size:14.5px;line-height:1.45}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+.app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-block:10px 10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));border-bottom:2px solid var(--fg);background:var(--panel)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.01em;white-space:nowrap}
+.brand svg{flex:none}
+#sysName{min-width:0;flex:1 1 180px;max-width:360px;font-weight:600;font-size:15px;padding:6px 9px;border:1px solid var(--rule);border-radius:6px;background:var(--chip)}
+.pill{font:600 11.5px var(--mono);letter-spacing:.04em;padding:3px 8px;border-radius:999px;border:1px solid var(--rule);color:var(--muted);white-space:nowrap}
+.pill.ok{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,transparent)}
+.pill.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
+.hbtns{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.btn{border:1px solid var(--rule);background:var(--chip);border-radius:6px;padding:6px 11px;font-weight:600;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--fg)}
+.btn.pri{background:var(--fg);color:var(--land);border-color:var(--fg)}
+.btn.sm{padding:3px 8px;font-size:12.5px}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
+@media (max-width:900px){.main{grid-template-columns:minmax(0,1fr);grid-template-rows:62vh auto;overflow:auto}.app{grid-template-rows:auto auto}html,body{height:auto}}
+.mapwrap{position:relative;min-height:0;background:var(--water);overflow:hidden}
+svg#map{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+svg#map.t-select{cursor:grab}svg#map.t-select.drag{cursor:grabbing}svg#map.t-station,svg#map.t-line,svg#map.t-edit{cursor:crosshair}svg#map.t-erase{cursor:not-allowed}
+.land{fill:var(--land);stroke:var(--edge);stroke-width:.8;vector-effect:non-scaling-stroke}
+.foreign{fill:var(--foreign);stroke:var(--edge);stroke-width:.8;vector-effect:non-scaling-stroke}
+.borders{fill:none;stroke:var(--edge);stroke-width:.8;vector-effect:non-scaling-stroke}
+.pl{fill:var(--muted);opacity:.55}
+.pll{font-family:var(--display);fill:var(--muted);paint-order:stroke;stroke:var(--land);stroke-linejoin:round;pointer-events:none}
+.ln{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.lcase{fill:none;stroke:var(--land);stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.lnsel{fill:none;stroke:var(--sel);stroke-linecap:round;stroke-linejoin:round;opacity:.45}
+.st{fill:var(--land);stroke:var(--fg)}
+.st.sel{stroke:var(--sel)}
+.stl{font-family:var(--display);font-weight:600;fill:var(--fg);paint-order:stroke;stroke:var(--land);stroke-linejoin:round;pointer-events:none}
+.prev{fill:none;stroke:var(--sel);stroke-dasharray:4 4;stroke-linecap:round}
+.ghost.rm{fill:color-mix(in srgb,var(--bad) 18%,transparent)!important;stroke:var(--bad)!important}
+.ghost{fill:color-mix(in srgb,var(--sel) 18%,transparent);stroke:var(--sel)}
+.hov{font-family:var(--display);font-weight:800;fill:var(--fg);paint-order:stroke;stroke:var(--land);stroke-linejoin:round;pointer-events:none}
+.tools{position:absolute;left:calc(12px + env(safe-area-inset-left,0px));top:12px;display:flex;flex-direction:column;gap:4px;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:5px;box-shadow:0 4px 14px #0002}
+.tool{width:40px;height:40px;border:0;background:none;border-radius:7px;cursor:pointer;display:grid;place-items:center;position:relative}
+.tool svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tool[aria-pressed="true"]{background:var(--fg);color:var(--land)}
+.tool:hover:not([aria-pressed="true"]){background:var(--bg)}
+.tool kbd{position:absolute;right:2px;bottom:1px;font:600 8.5px var(--mono);opacity:.55}
+.tsep{height:1px;background:var(--rule);margin:3px 4px}
+.zoom{position:absolute;right:calc(12px + env(safe-area-inset-right,0px));top:12px;display:flex;flex-direction:column;gap:4px}
+.zoom .tool{background:var(--panel);border:1px solid var(--rule)}
+.hint{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));max-width:min(560px,calc(100% - 32px));background:var(--fg);color:var(--land);padding:8px 14px;border-radius:8px;font-size:13.5px;box-shadow:0 6px 18px #0003;display:flex;gap:10px;align-items:center}
+.hint .btn{background:var(--land);color:var(--fg);border-color:var(--land)}
+.empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100% - 32px));background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:18px 20px;box-shadow:0 10px 30px #0002}
+.empty h2{margin:0 0 6px;font-size:20px;text-wrap:balance}
+.empty ol{margin:8px 0 12px;padding-left:20px}.empty li{margin-bottom:4px}
+aside{background:var(--panel);border-left:1px solid var(--rule);display:flex;flex-direction:column;min-height:0}
+@media (max-width:900px){aside{border-left:0;border-top:1px solid var(--rule)}}
+.tabs{display:flex;border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.tabs button{all:unset;cursor:pointer;padding:10px 13px;font-weight:700;font-size:13.5px;color:var(--muted);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--sel)}
+.tabs button:focus-visible{outline:2px solid var(--sel)}
+.pane{padding:14px 16px 24px;overflow:auto;min-height:0;display:grid;gap:14px;align-content:start}
+.pane[hidden]{display:none!important}
+h3{margin:0;font:600 11px var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.types{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.type{all:unset;cursor:pointer;display:grid;grid-template-columns:28px 1fr;gap:2px 8px;align-items:center;padding:7px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--chip)}
+.type[aria-pressed="true"]{border-color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}
+.type svg{grid-row:span 2}
+.type b{font-size:13px;line-height:1.1}.type small{font:400 11px var(--mono);color:var(--muted)}
+.card{border:1px solid var(--rule);border-radius:10px;background:var(--chip);padding:12px 13px;display:grid;gap:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fld{display:grid;gap:3px;min-width:0;flex:1 1 120px}
+.fld>span{font:600 10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.fld input,.fld select{width:100%;border:1px solid var(--rule);border-radius:6px;padding:6px 8px;background:var(--land)}
+.sw{display:flex;gap:5px;flex-wrap:wrap}
+.sw button{width:22px;height:22px;border-radius:50%;border:2px solid var(--land);box-shadow:0 0 0 1px var(--rule);cursor:pointer;padding:0}
+.sw button[aria-pressed="true"]{box-shadow:0 0 0 2px var(--fg)}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-variant-numeric:tabular-nums}
+.facts div{min-width:0}.facts b{display:block;font-size:18px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.facts span{font:400 10.5px var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.strip{list-style:none;margin:0;padding:0}
+.strip li{display:grid;grid-template-columns:46px 18px minmax(0,1fr) auto;align-items:center;min-height:28px;font-size:13.5px}
+.strip .t{font:400 11.5px var(--mono);color:var(--muted);text-align:right;padding-right:6px}
+.strip .n{position:relative;align-self:stretch}
+.strip .n::before{content:"";position:absolute;left:7px;width:4px;top:0;bottom:0;background:var(--c)}
+.strip li:first-child .n::before{top:50%}.strip li:last-child .n::before{bottom:50%}
+.strip .n::after{content:"";position:absolute;left:3px;top:50%;width:8px;height:8px;margin-top:-6px;border-radius:50%;background:var(--land);border:2px solid var(--fg)}
+.strip .nm{padding-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x{all:unset;cursor:pointer;color:var(--muted);padding:0 5px;font-size:15px;line-height:1}.x:hover{color:var(--bad)}
+.llist{display:grid;gap:4px}
+.lrow{all:unset;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;border:1px solid transparent}
+.lrow:hover,.lrow:focus-visible{border-color:var(--rule);background:var(--chip)}
+.lrow.on{border-color:var(--fg);background:var(--chip)}
+.code{font:700 11.5px var(--mono);padding:2px 6px;border-radius:4px;color:#fff;background:var(--c);white-space:nowrap}
+.lrow em{font-style:normal;font:400 11.5px var(--mono);color:var(--muted);white-space:nowrap}
+.lrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{font:600 10.5px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-align:right;padding:4px 0 6px;border-bottom:1px solid var(--rule)}
+th:first-child,td:first-child{text-align:left}
+td{padding:5px 0 5px 6px;border-bottom:1px solid var(--rule);text-align:right;font-family:var(--mono);font-size:12.5px}
+td:first-child{font-family:var(--display);font-size:13.5px;padding-left:0}
+.legs{display:grid;gap:8px}
+.mbox:has(.scen){width:min(680px,100%)}
+body.game .toast{top:178px}
+.gmask{fill:var(--bg);opacity:.72;pointer-events:none}
+.hud{position:absolute;left:50%;transform:translateX(-50%);top:12px;width:min(440px,calc(100% - 140px));background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:9px 13px 10px;box-shadow:0 6px 20px #0002;display:grid;gap:6px}
+.hud[hidden]{display:none!important}
+.hudt{display:flex;align-items:center;gap:8px}.hudt b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stars i{font-style:normal;color:var(--rule);font-size:18px;line-height:1}.stars i.on{color:var(--sel)}
+.hudr{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-variant-numeric:tabular-nums}
+.hudr span{display:block;font:600 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.hudr b{font-size:17px;font-weight:800}.hudr b.neg{color:var(--bad)}
+.bar{height:6px;border-radius:3px;background:var(--bg);overflow:hidden}.bar i{display:block;height:100%;background:var(--fg);border-radius:3px}
+@media (max-width:600px){.hud{left:74px;right:62px;transform:none;width:auto;padding:7px 9px}.hudr{gap:4px}.hudr b{font-size:14px}.hudr span{font-size:8.5px}
+  .fb{left:12px;right:12px;width:auto;bottom:12px;max-height:42%}.fb .fbl li:nth-child(n+2){display:none}.fb .fbai{display:none}
+  body.game .toast{top:auto;bottom:24px}}
+.scen{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;max-height:46vh;overflow:auto}
+.sc{all:unset;cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:3px 8px;padding:10px 11px;border:1px solid var(--rule);border-radius:10px;background:var(--chip)}
+.sc:hover{border-color:var(--fg)}.sc:focus-visible{outline:2px solid var(--sel)}
+.sc span{font:700 12.5px var(--mono);color:var(--good)}.sc small{grid-column:1/-1;color:var(--muted);font-size:12px;line-height:1.35}
+.tsub{display:block;color:var(--muted);font:400 11px var(--mono)}
+.lb td{font-size:12.5px}.lb tr.me td{font-weight:800}
+.linkbtn{all:unset;cursor:pointer;color:var(--fg);font-weight:700;text-decoration:underline}
+.hsfill{border-color:color-mix(in srgb,#D3262D 45%,var(--rule));border-width:1.5px}
+.nmbox{display:grid;gap:6px}
+.nmlist{display:grid;gap:5px}
+.nmc{all:unset;cursor:pointer;display:grid;gap:1px;padding:7px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--land)}
+.nmc:hover{border-color:var(--fg)}.nmc:focus-visible{outline:2px solid var(--sel)}
+.nmc b{font-size:14px}.nmc small{color:var(--muted);font-size:12px}
+.fb{position:absolute;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(64px + env(safe-area-inset-bottom,0px));width:min(340px,calc(100% - 24px));max-height:calc(100% - 140px);overflow:auto;background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:12px 14px;box-shadow:0 10px 28px #0003;display:grid;gap:8px;font-size:13.5px}
+.fb[hidden]{display:none!important}
+.fbh{display:flex;align-items:center;gap:8px}.fbh b{flex:1}
+.fbl{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.fbl li{display:grid;grid-template-columns:18px 1fr;gap:6px;align-items:start;line-height:1.4}
+.fbl i{font-style:normal;font-weight:800;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;margin-top:1px;color:#fff}
+.fbl .good i{background:var(--good)}.fbl .tip i{background:var(--muted)}.fbl .warn i{background:var(--bad)}
+.fbai{border-top:1px solid var(--rule);padding-top:8px;display:grid;gap:6px}.fbai p{margin:0;font-weight:600}
+.fbah{font:600 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.fbah .note{text-transform:none;letter-spacing:0;font-family:var(--display)}
+.chk.sm{font-size:12px;padding:3px 7px}
+.alog{margin:0;padding-left:18px;font-size:13px;display:grid;gap:2px;max-height:240px;overflow:auto}.alog li::marker{color:var(--muted)}
+.chk{white-space:nowrap;display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid var(--rule);border-radius:999px;background:var(--land);font-size:13px;cursor:pointer}
+.chk input{margin:0;accent-color:var(--fg)}
+.svc{display:grid;gap:8px}
+.patwrap{overflow-x:auto;border:1px solid var(--rule);border-radius:8px}
+.pat{width:max-content;min-width:100%;border-collapse:collapse}
+.pat th,.pat td{padding:3px 8px;border-bottom:1px solid var(--rule);text-align:center;white-space:nowrap;font-family:var(--mono);font-size:12px}
+.pat thead th{font:600 11px var(--display);letter-spacing:0;text-transform:none;color:var(--fg);vertical-align:bottom;padding-top:6px}
+.pat thead th small,.pat tfoot small{display:block;font:400 10.5px var(--mono);color:var(--muted)}
+.pat tbody th,.pat tfoot th,.pat thead th:first-child{text-transform:none;letter-spacing:0;color:var(--fg);text-align:left;font:600 13px var(--display);position:sticky;left:0;background:var(--chip);z-index:1}
+.pat tbody th{text-transform:none;letter-spacing:0;color:var(--fg);display:flex;align-items:center;gap:6px;max-width:170px}
+.pat .mv{display:inline-flex;gap:0}.pat .mv .x{font-size:9px;padding:0 3px}.pat .mv .x:disabled{opacity:.25;cursor:default}
+.pat .sn{overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.pat .dot{width:8px;height:8px;border-radius:50%;border:2px solid var(--c);flex:none}
+.pat tfoot td,.pat tfoot th{border-bottom:0}
+.pat .pn{display:block;max-width:96px;overflow:hidden;text-overflow:ellipsis}
+.tg{all:unset;cursor:pointer;min-width:44px;padding:3px 4px;border-radius:5px;color:var(--muted);text-align:center;font:400 12px var(--mono)}
+.tg.on{color:var(--fg);background:var(--bg)}
+.tg:hover{outline:1px solid var(--fg)}.tg:focus-visible{outline:2px solid var(--sel)}
+.svrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:center}
+.svrow input,.svrow select{border:1px solid var(--rule);border-radius:6px;padding:5px 7px;background:var(--land);min-width:0}
+.leg{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:13.5px}
+.leg small{display:block;color:var(--muted);font-size:12px}
+.note{font-size:12.5px;color:var(--muted);margin:0}
+.sys{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--chip)}
+.sys b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sys small{grid-column:1/-1;color:var(--muted);font:400 11.5px var(--mono)}
+.sys.cur{border-color:var(--fg)}
+.gal{display:grid;gap:8px}
+.gcard{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;padding:9px;border:1px solid var(--rule);border-radius:10px;background:var(--chip)}
+.gcard svg{width:96px;height:72px;background:var(--water);border-radius:6px;display:block}
+.gcard b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gcard small{display:block;color:var(--muted);font-size:12px}
+.gcard .row{margin-top:6px}
+.modal{position:fixed;inset:0;z-index:50;background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px}
+.mbox{max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:18px;width:min(440px,100%);display:grid;gap:12px;box-shadow:0 18px 50px #0004}
+.mbox h2{margin:0;font-size:18px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);top:72px;background:var(--fg);color:var(--land);padding:8px 14px;border-radius:8px;font-weight:600;font-size:13.5px;z-index:60;max-width:calc(100% - 32px)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div class="app">
+<header>
+  <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="5" cy="20" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="21" cy="6" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 18 L11 14 H15 L18.5 8.5" fill="none" stroke="#E0900A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Rail Builder</div>
+  <input id="sysName" aria-label="System name" value="Untitled system" autocomplete="off">
+  <span class="pill" id="saveState">Not saved yet</span>
+  <div class="hbtns">
+    <button class="btn pri" id="bGame" type="button">Challenge</button>
+    <button class="btn" id="bNew" type="button">New</button>
+    <button class="btn" id="bShare" type="button">Share to gallery</button>
+    <button class="btn" id="bExport" type="button">Export</button>
+    <label class="btn" for="fImport" style="display:inline-flex;align-items:center">Import<input type="file" id="fImport" accept=".json,application/json" hidden></label>
+  </div>
+</header>
+<div class="main">
+  <div class="mapwrap" id="mapwrap">
+    <svg id="map" class="t-select" role="application" aria-label="Map of North America for building a rail system">
+      <rect id="bgr" x="-2000" y="-2000" width="6000" height="6000" fill="var(--water)"/>
+      <path class="foreign" id="gForeign"/><g id="gStates"></g><path class="borders" id="gBorders"/><path class="gmask" id="gMask" fill-rule="evenodd"/>
+      <g id="gPlaces"></g><g id="gLines"></g><g id="gSel"></g><g id="gPrev"></g><g id="gSt"></g><g id="gLbl"></g>
+    </svg>
+    <div class="tools" role="toolbar" aria-label="Tools">
+      <button class="tool" data-tool="select" aria-pressed="true" title="Select and move the map (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg><kbd>V</kbd></button>
+      <button class="tool" data-tool="station" aria-pressed="false" title="Add stations (S)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><kbd>S</kbd></button>
+      <button class="tool" data-tool="line" aria-pressed="false" title="Draw a line (L)"><svg viewBox="0 0 24 24"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7 16.5L11 12h3l3-4"/></svg><kbd>L</kbd></button>
+      <button class="tool" data-tool="edit" aria-pressed="false" title="Edit a line: add or remove stops (D)"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg><kbd>D</kbd></button>
+      <button class="tool" data-tool="erase" aria-pressed="false" title="Delete stations or lines (E)"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><kbd>E</kbd></button>
+      <div class="tsep"></div>
+      <button class="tool" id="bUndo" aria-pressed="false" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+      <button class="tool" id="bRedo" aria-pressed="false" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
+    </div>
+    <div class="zoom">
+      <button class="tool" id="zIn" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="tool" id="zOut" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button class="tool" id="zFit" aria-label="Fit the system" title="Fit the system"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+    <div class="empty" id="empty" hidden>
+      <h2>Build your own rail system</h2>
+      <p class="note">Start anywhere in the United States, Canada or Mexico.</p>
+      <ol>
+        <li>Pick a kind of train on the right, like High-speed or Metro.</li>
+        <li>Choose <b>Draw a line</b> (L) and tap cities on the map in order. Stations snap to real towns.</li>
+        <li>Press <b>Finish line</b> or Enter. Trip times, costs and timetables update as you build.</li>
+      </ol>
+      <div class="row"><button class="btn pri" id="bStart" type="button">Start drawing</button><button class="btn" id="bExample" type="button">Load an example</button></div>
+      <p class="note" style="margin-top:10px">Or play the <button class="linkbtn" id="bGame2" type="button">high-speed rail challenge</button>: a region, a budget, and as many riders as you can win.</p>
+    </div>
+    <div class="hint" id="hint" hidden></div>
+    <div class="hud" id="hud" hidden aria-live="polite"></div>
+    <aside class="fb" id="fb" hidden aria-live="polite" aria-label="Feedback on your line"></aside>
+  </div>
+  <aside>
+    <nav class="tabs" role="tablist" aria-label="Panels">
+      <button role="tab" aria-selected="true" data-p="build">Build</button>
+      <button role="tab" aria-selected="false" data-p="lines">Lines</button>
+      <button role="tab" aria-selected="false" data-p="trip">Trip</button>
+      <button role="tab" aria-selected="false" data-p="stats">Stats</button>
+      <button role="tab" aria-selected="false" data-p="mine">Saved</button>
+      <button role="tab" aria-selected="false" data-p="gallery">Gallery</button>
+      <button role="tab" aria-selected="false" data-p="ai">Ask Claude</button>
+    </nav>
+    <section class="pane" id="p-build"></section>
+    <section class="pane" id="p-lines" hidden></section>
+    <section class="pane" id="p-trip" hidden></section>
+    <section class="pane" id="p-stats" hidden></section>
+    <section class="pane" id="p-mine" hidden></section>
+    <section class="pane" id="p-gallery" hidden></section>
+    <section class="pane" id="p-ai" hidden></section>
+  </aside>
+</div>
+</div>
+<div class="modal" id="modal" hidden><div class="mbox" id="mbox"></div></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+/* ---------------- service types ---------------- */
+const TYPES=[
+ {id:"HS",acc:4,name:"High-speed",code:"HS",spd:175,dwell:3,cost:65,hd:30,col:"#D3262D",w:5,dash:null,desc:"220 mph, dedicated track"},
+ {id:"IC",acc:3,name:"InterCity",code:"IC",spd:92,dwell:2,cost:12,hd:60,col:"#0D6F8E",w:3.6,dash:null,desc:"Fast trains between cities"},
+ {id:"IR",acc:2.5,name:"InterRegio",code:"IR",spd:76,dwell:1.5,cost:9,hd:60,col:"#D9730D",w:3.2,dash:null,desc:"Semi-fast, bigger towns"},
+ {id:"RE",acc:2,name:"Regional",code:"RE",spd:68,dwell:1,cost:8,hd:60,col:"#2F7D3B",w:3,dash:null,desc:"Stops at most towns"},
+ {id:"S",acc:1.2,name:"S-Bahn",code:"S",spd:52,dwell:.75,cost:15,hd:15,col:"#B8407E",w:3,dash:null,desc:"Suburban, frequent"},
+ {id:"U",acc:0.8,name:"Metro",code:"U",spd:34,dwell:.5,cost:300,hd:6,col:"#1F5FBF",w:3.4,dash:null,desc:"Underground, very frequent"},
+ {id:"T",acc:0.5,name:"Tram",code:"T",spd:18,dwell:.4,cost:60,hd:10,col:"#C9A100",w:2.6,dash:null,desc:"Street-running light rail"},
+ {id:"NT",acc:4,name:"Night train",code:"NT",spd:64,dwell:4,cost:1.5,hd:1440,col:"#6B4FA3",w:3,dash:"2 5",desc:"Sleepers, once a night"},
+ {id:"F",acc:2,name:"Ferry",code:"F",spd:24,dwell:10,cost:1,hd:120,col:"#0A8F8F",w:2.6,dash:"7 5",desc:"Across lakes and straits"},
+ {id:"B",acc:1,name:"Bus",code:"B",spd:42,dwell:1,cost:.3,hd:60,col:"#6B7A74",w:2.2,dash:"1 5",desc:"Coaches where rails don't go"}];
+const TY=Object.fromEntries(TYPES.map(t=>[t.id,t]));
+const PAL=["#D3262D","#0D6F8E","#D9730D","#2F7D3B","#B8407E","#1F5FBF","#C9A100","#6B4FA3","#0A8F8F","#6B7A74","#8C4A2F","#00A0DC","#E4007C","#5C8A00","#7A1F2B","#3B3B98"];
+const HDS=[3,5,6,8,10,12,15,20,30,60,120,240,1440];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt=n=>Math.round(n).toLocaleString("en-US");
+const hm=m=>{m=Math.round(m);const h=Math.floor(m/60),mm=m%60;return h?`${h} h ${String(mm).padStart(2,"0")}`:`${mm} min`};
+const freq=h=>h>=1440?"once a night":h>=60?(h===60?"hourly":`every ${h/60} h`):`every ${h} min`;
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
+function toast(t){const e=$("toast");e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,2600)}
+
+/* ---------------- projection (Albers, the same one the America by Rail maps use) ---------------- */
+const RAD=Math.PI/180,P1=29.5*RAD,P2=45.5*RAD,NN=(Math.sin(P1)+Math.sin(P2))/2,CC=Math.cos(P1)**2+2*NN*Math.sin(P1),R0=Math.sqrt(CC)/NN;
+function raw(lon,lat){const l=(lon+96)*RAD,r=Math.sqrt(Math.max(0,CC-2*NN*Math.sin(lat*RAD)))/NN;return [r*Math.sin(l*NN),R0-r*Math.cos(l*NN)]}
+const [CX,CY]=raw(-96.6,38.7),K=1300,OX=487.5,OY=305;
+function unproj(X,Y){const x=(X-OX)/K+CX,y=CY-(Y-OY)/K,r=Math.hypot(x,R0-y),th=Math.atan2(x,R0-y);const lon=th/NN/RAD-96,s=(CC-(r*NN)**2)/(2*NN);return [lon,Math.asin(Math.max(-1,Math.min(1,s)))/RAD]}
+function miles(a,b){const r=Math.PI/180,h=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;return 7917.6*Math.asin(Math.sqrt(h))}
+
+/* ---------------- realistic alignments: follow real railways (roads for buses) ---------------- */
+let NET=null;const GEO=new Map();
+function loadNet(d){const q=d.q,n=d.n,N=n.length/2,X=new Float32Array(N),Y=new Float32Array(N);for(let i=0;i<N;i++){X[i]=n[2*i]/q;Y[i]=n[2*i+1]/q}
+  const deg=new Uint32Array(N+1),E=[];const add=(a,b,k)=>{E.push(a,b,k);deg[a]++;deg[b]++};
+  d.r.forEach(p=>{for(let i=1;i<p.length;i++)add(p[i-1],p[i],0)});d.h.forEach(p=>{for(let i=1;i<p.length;i++)add(p[i-1],p[i],1)});d.b.forEach(([a,b])=>add(a,b,2));
+  const off=new Uint32Array(N+1);for(let i=0;i<N;i++)off[i+1]=off[i]+deg[i];const fill=off.slice(0,N),to=new Uint32Array(off[N]),w=new Float32Array(off[N]),kd=new Uint8Array(off[N]);
+  for(let e=0;e<E.length;e+=3){const a=E[e],b=E[e+1],k=E[e+2],L=Math.hypot(X[a]-X[b],Y[a]-Y[b]);let i=fill[a]++;to[i]=b;w[i]=L;kd[i]=k;i=fill[b]++;to[i]=a;w[i]=L;kd[i]=k}
+  const rail=new Uint8Array(N);for(let i=0;i<N;i++)for(let j=off[i];j<off[i+1];j++)if(kd[j]===0)rail[i]=1;
+  const C=4,grid=new Map();for(let i=0;i<N;i++){const k=Math.floor(X[i]/C)+","+Math.floor(Y[i]/C);let g=grid.get(k);if(!g)grid.set(k,g=[]);g.push(i)}
+  NET={X,Y,off,to,w,kd,rail,grid,C,N}}
+function snapNode(x,y,mode){const {X,Y,grid,C,rail}=NET;let best=-1,bd=mode==="B"?4:3.5;const gx=Math.floor(x/C),gy=Math.floor(y/C);
+  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const g=grid.get((gx+dx)+","+(gy+dy));if(!g)continue;
+    for(const i of g){if(mode!=="B"&&!rail[i])continue;const d=Math.hypot(X[i]-x,Y[i]-y);if(d<bd){bd=d;best=i}}}
+  if(best<0&&mode!=="B")return snapNode(x,y,"B");return best}
+/* binary heap A* restricted to an ellipse around the two stations */
+function astar(s,t,mode,limit){const {X,Y,off,to,w,kd}=NET;const g=new Map(),prev=new Map(),H=[];const tx=X[t],ty=Y[t],sx=X[s],sy=Y[s];
+  const cost=(k,L)=>mode==="B"?(k===1?L:k===2?L*1.2:L*1.5):(k===0?L:k===2?L*1.25:L*1.8);
+  const push=(f,n)=>{H.push([f,n]);let i=H.length-1;while(i){const p=(i-1)>>1;if(H[p][0]<=H[i][0])break;[H[p],H[i]]=[H[i],H[p]];i=p}};
+  const pop=()=>{const top=H[0],last=H.pop();if(H.length){H[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let m=i;if(l<H.length&&H[l][0]<H[m][0])m=l;if(r<H.length&&H[r][0]<H[m][0])m=r;if(m===i)break;[H[m],H[i]]=[H[i],H[m]];i=m}}return top};
+  g.set(s,0);push(Math.hypot(sx-tx,sy-ty),s);let it=0;
+  while(H.length&&it++<120000){const [,u]=pop();if(u===t)break;const gu=g.get(u);
+    for(let j=off[u];j<off[u+1];j++){const v=to[j],x=X[v],y=Y[v];if(Math.hypot(x-sx,y-sy)+Math.hypot(x-tx,y-ty)>limit)continue;
+      const nv=gu+cost(kd[j],w[j]);if(nv<(g.has(v)?g.get(v):Infinity)){g.set(v,nv);prev.set(v,u);push(nv+Math.hypot(x-tx,y-ty),v)}}}
+  if(!prev.has(t))return null;const path=[t];while(path[path.length-1]!==s)path.push(prev.get(path[path.length-1]));return path.reverse()}
+function rdpPts(a,eps){if(a.length<3)return a;const keep=new Uint8Array(a.length);keep[0]=keep[a.length-1]=1;const st=[[0,a.length-1]];
+  while(st.length){const [i,j]=st.pop();if(j<=i+1)continue;const [px,py]=a[i],[qx,qy]=a[j],dx=qx-px,dy=qy-py,nn=Math.hypot(dx,dy);let bd=-1,bk=-1;
+    for(let k=i+1;k<j;k++){const d=nn?Math.abs(dx*(a[k][1]-py)-dy*(a[k][0]-px))/nn:Math.hypot(a[k][0]-px,a[k][1]-py);if(d>bd){bd=d;bk=k}}
+    if(bd>eps){keep[bk]=1;st.push([i,bk],[bk,j])}}return a.filter((_,i)=>keep[i])}
+function chaikin(p,n){for(let k=0;k<n;k++){if(p.length<3)return p;const o=[p[0]];for(let i=0;i<p.length-1;i++){const [ax,ay]=p[i],[bx,by]=p[i+1];o.push([ax*.75+bx*.25,ay*.75+by*.25],[ax*.25+bx*.75,ay*.25+by*.75])}o.push(p[p.length-1]);p=o}return p}
+function plen(p){let L=0;for(let i=1;i<p.length;i++)L+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);return L}
+function curve(A,B,bend){/* a gentle arc, bending the same way for both directions */const [a,b]=A[0]<B[0]||(A[0]===B[0]&&A[1]<B[1])?[A,B]:[B,A];
+  const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy),mx=(a[0]+b[0])/2-dy/L*L*bend,my=(a[1]+b[1])/2+dx/L*L*bend,out=[];
+  for(let i=0;i<=12;i++){const t=i/12,u=1-t;out.push([u*u*a[0]+2*u*t*mx+t*t*b[0],u*u*a[1]+2*u*t*my+t*t*b[1]])}return a===A?out:out.reverse()}
+function gmode(type){return type==="HS"?"HS":type==="B"?"B":type==="F"?"F":type==="U"||type==="T"?"U":"R"}
+/* geometry from station a to station b for a kind of train; cached; returns {pts, ratio} */
+function segGeo(a,b,type){const m=gmode(type),A=ST(a),B=ST(b),k=[a,b].sort().join("|")+"|"+m+"|"+[A.x,A.y,B.x,B.y].join(",");let r=GEO.get(k);
+  if(!r){const p=[[A.x,A.y],[B.x,B.y]],s=Math.hypot(B.x-A.x,B.y-A.y);
+    const [P,Q]=a<b?[A,B]:[B,A];let pts=null,fact=type==="F"?1.05:1.15;
+    if(m==="F")pts=curve([P.x,P.y],[Q.x,Q.y],.12);
+    else if(m==="U"&&s<6)pts=curve([P.x,P.y],[Q.x,Q.y],.06);
+    else if(NET&&s>=.6){const sa=snapNode(P.x,P.y,m==="B"?"B":"R"),sb=snapNode(Q.x,Q.y,m==="B"?"B":"R");
+      if(sa>=0&&sb>=0&&sa!==sb){const path=astar(sa,sb,m==="B"?"B":"R",s*1.8+8);
+        if(path){let q=[[P.x,P.y],...path.map(i=>[NET.X[i],NET.Y[i]]),[Q.x,Q.y]];const L=plen(q);
+          if(L<=Math.max(s*1.7,s+10)){q=rdpPts(q,m==="HS"?Math.max(.6,s*.03):.08);
+            if(m==="HS"&&plen(q)>s*1.18)q=null;if(q){q=chaikin(q,m==="HS"?3:2);pts=q;fact=plen(q)/s}}}}}
+    if(!pts)pts=s<1.2?[[P.x,P.y],[Q.x,Q.y]]:curve([P.x,P.y],[Q.x,Q.y],m==="HS"?.03:.05);
+    if(fact===1.15&&pts.length>2)fact=Math.max(1.05,plen(pts)/s*1.05);
+    r={pts,fact};GEO.set(k,r)}
+  return a<b?r.pts:r.pts.slice().reverse()}
+function segFact(a,b,type){segGeo(a,b,type);const m=gmode(type),A=ST(a),B=ST(b);return GEO.get([a,b].sort().join("|")+"|"+m+"|"+[A.x,A.y,B.x,B.y].join(",")).fact}
+/* offset a polyline sideways (for lines sharing a track) */
+function offsetLine(p,o){if(!o)return p;const out=[];for(let i=0;i<p.length;i++){const a=p[Math.max(0,i-1)],b=p[Math.min(p.length-1,i+1)];let dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;out.push([p[i][0]-dy/L*o,p[i][1]+dx/L*o])}return out}
+
+/* ---------------- state ---------------- */
+let BASE=null,PLACES=[],INSETS=[];
+let sys=blankSystem(),tool="select",curType="HS",selLine=null,selSt=null,drawing=null,past=[],future=[];
+let view={x:-60,y:-60,w:1120,h:760};
+function blankSystem(){return {id:uid(),name:"Untitled system",stations:{},lines:[],created:Date.now(),updated:Date.now()}}
+function snapshot(){past.push(JSON.stringify(sys));if(past.length>120)past.shift();future=[]}
+function changed(){if(sys.game&&!changed.lock&&past.length&&gOver()){changed.lock=1;const over=gCost().total-sys.game.budget;undo();changed.lock=0;toast(`That would go $${over.toFixed(1)}B over budget, so it was undone.`);return}
+  sys.updated=Date.now();scheduleSave();render();renderPanel();renderHUD()}
+function undo(){if(!past.length)return;future.push(JSON.stringify(sys));sys=JSON.parse(past.pop());drawing=null;selLine=sys.lines.find(l=>l.id===selLine?.id)||null;changed()}
+function redo(){if(!future.length)return;past.push(JSON.stringify(sys));sys=JSON.parse(future.pop());drawing=null;changed()}
+
+/* ---------------- geometry of the system ---------------- */
+const ST=id=>sys.stations[id];
+function segMiles(a,b,t){return miles(ST(a),ST(b))*segFact(a,b,t)}
+/* service patterns: every line runs all-stops trains, plus optional services that skip stations.
+   A service runs from its first served stop to its last, so skipping the ends makes a short turn. */
+const SVK={X:"Express",L:"Limited",A:"Skip-stop A",B:"Skip-stop B",S:"Short turn",C:"Custom"};
+function svcList(l){return [{id:"base",name:"All stops",kind:"base",hd:l.hd,skip:[]},...(l.svc||[])]}
+function svcTimes(l,sv){const t=TY[l.type],sk=new Set(sv.skip||[]),n=l.stops.length;let a=0,b=n-1;while(a<n&&sk.has(l.stops[a]))a++;while(b>a&&sk.has(l.stops[b]))b--;
+  const cum=new Array(n).fill(null);let min=0,mi=0,served=0;if(a>=b)return {cum,min:0,mi:0,served:0,a,b};cum[a]=0;served=1;
+  for(let i=a+1;i<=b;i++){const m=segMiles(l.stops[i-1],l.stops[i],l.type);mi+=m;min+=m/t.spd*60;if(!sk.has(l.stops[i])||i===b){cum[i]=min;served++;if(i<b)min+=t.dwell+t.acc}}
+  return {cum,min,mi,served,a,b}}
+function fleetFor(min,hd){const rt=min*2+12;return hd>=1440?Math.max(1,Math.ceil(rt/1440)*2):Math.max(1,Math.ceil(rt/hd))}
+function lineStats(l){const base=svcTimes(l,{skip:[]});let fleet=0;const per=svcList(l).map(sv=>{const r=svcTimes(l,sv);fleet+=r.served>=2?fleetFor(r.min,sv.hd):0;return r});
+  return {mi:base.mi,min:base.min,cum:base.cum,fleet,per}}
+function autoSvc(l,kind){const n=l.stops.length,deg={};sys.lines.forEach(x=>new Set(x.stops).forEach(s=>deg[s]=(deg[s]||0)+1));
+  const inner=l.stops.slice(1,-1),byPop=inner.slice().sort((a,b)=>(ST(b).pop||0)-(ST(a).pop||0));let keep;
+  if(kind==="X"){keep=new Set(byPop.slice(0,Math.max(1,Math.round(inner.length/3))));inner.forEach(s=>deg[s]>1&&keep.add(s))}
+  else if(kind==="L"){keep=new Set(byPop.slice(0,Math.max(1,Math.round(inner.length*2/3))));inner.forEach(s=>deg[s]>1&&keep.add(s))}
+  else if(kind==="A"||kind==="B"){const major=new Set(byPop.slice(0,Math.max(1,Math.round(inner.length/4))));keep=new Set(inner.filter((s,i)=>major.has(s)||deg[s]>1||(i%2===(kind==="A"?0:1))))}
+  else if(kind==="S"){let lo=Math.floor(n/3),hi=Math.max(lo,Math.ceil(2*n/3)-1),e=lo;for(let i=lo;i<=hi;i++)if((ST(l.stops[i]).pop||0)>(ST(l.stops[e]).pop||0))e=i;if(e<1)e=1;
+    return {id:uid(),name:SVK.S,kind,hd:l.hd,skip:l.stops.slice(e+1)}}
+  else keep=new Set(inner);
+  return {id:uid(),name:SVK[kind],kind,hd:l.hd,skip:inner.filter(s=>!keep.has(s))}}
+function systemStats(){const seg=new Map();let pop=0;const used=new Set();
+  sys.lines.forEach(l=>{l.stops.forEach(s=>used.add(s));for(let i=1;i<l.stops.length;i++){const k=[l.stops[i-1],l.stops[i]].sort().join("|")+"|"+(l.type==="HS"?"HS":l.type==="U"?"U":l.type==="T"?"T":l.type==="F"?"F":l.type==="B"?"B":"R");
+    const c=TY[l.type].cost,m=segMiles(l.stops[i-1],l.stops[i],l.type);const o=seg.get(k);if(!o||o.c<c)seg.set(k,{m,c})}});
+  used.forEach(s=>pop+=ST(s).pop||0);
+  let mi=0,cost=0;seg.forEach(v=>{mi+=v.m;cost+=v.m*v.c});
+  const stCost=[...used].length*20;
+  const by={};sys.lines.forEach(l=>{const s=lineStats(l),b=by[l.type]=by[l.type]||{n:0,mi:0,fleet:0};b.n++;b.mi+=s.mi;b.fleet+=s.fleet});
+  return {stations:used.size,lines:sys.lines.length,mi,cost:cost+stCost,pop,by}}
+
+/* ---------------- map view ---------------- */
+const svg=$("map");
+function applyView(){svg.setAttribute("viewBox",`${view.x} ${view.y} ${view.w} ${view.h}`);render()}
+function scale(){const r=svg.getBoundingClientRect();return r.width/view.w||1}
+function toMap(cx,cy){const r=svg.getBoundingClientRect(),s=Math.min(r.width/view.w,r.height/view.h),ox=(r.width-view.w*s)/2,oy=(r.height-view.h*s)/2;return [view.x+(cx-r.left-ox)/s,view.y+(cy-r.top-oy)/s]}
+function pxPerUnit(){const r=svg.getBoundingClientRect();return Math.min(r.width/view.w,r.height/view.h)||1}
+function zoomAt(f,cx,cy){const [mx,my]=cx==null?[view.x+view.w/2,view.y+view.h/2]:toMap(cx,cy);const nw=Math.max(8,Math.min(2400,view.w/f)),k=nw/view.w;
+  view={x:mx-(mx-view.x)*k,y:my-(my-view.y)*k,w:nw,h:view.h*k};applyView()}
+function fitTo(pts,pad=40){if(!pts.length){view={x:-60,y:-60,w:1120,h:760};applyView();return}
+  let x0=Math.min(...pts.map(p=>p[0])),x1=Math.max(...pts.map(p=>p[0])),y0=Math.min(...pts.map(p=>p[1])),y1=Math.max(...pts.map(p=>p[1]));
+  const r=svg.getBoundingClientRect(),ar=r.width/Math.max(1,r.height);let w=Math.max(30,x1-x0),h=Math.max(30,y1-y0);
+  w*=1.3;h*=1.3;if(w/h<ar)w=h*ar;else h=w/ar;view={x:(x0+x1)/2-w/2,y:(y0+y1)/2-h/2,w,h};applyView()}
+
+/* ---------------- rendering ---------------- */
+const NS="http://www.w3.org/2000/svg";
+let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;draw()})}
+function offsetPts(a,b,off){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,nx=-dy/L*off,ny=dx/L*off;return [[a[0]+nx,a[1]+ny],[b[0]+nx,b[1]+ny]]}
+function draw(){
+  const u=1/pxPerUnit();
+  // places for orientation and snapping
+  const zoomW=view.w,minPop=visMinPop();
+  let ph="",PLL=[];const occ=new Set(),cell=60*u;let lab=0;
+  const GM=sys.game;for(const p of PLACES){if(p.pop<minPop)break;if(GM&&!gInRegion(p))continue;
+    if(p.x<view.x-5||p.x>view.x+view.w+5||p.y<view.y-5||p.y>view.y+view.h+5)continue;
+    const r=(p.pop>=1e6?2.6:p.pop>=2e5?2:1.5)*u;ph+=`M${p.x-r},${p.y}a${r},${r} 0 1,0 ${2*r},0a${r},${r} 0 1,0 ${-2*r},0`;
+    if(lab<160){const k=Math.floor(p.x/cell)+","+Math.floor(p.y/(cell*.4));if(!occ.has(k)){occ.add(k);lab++;const fs=(p.pop>=1e6?12:p.pop>=2e5?11:10)*u;
+      PLL.push([p,fs])}}}
+  const plDots=ph;
+  // lines, with parallel offsets where they share a track
+  const use=new Map();sys.lines.forEach(l=>{for(let i=1;i<l.stops.length;i++){const k=[l.stops[i-1],l.stops[i]].sort().join("|");if(!use.has(k))use.set(k,[]);if(!use.get(k).includes(l.id))use.get(k).push(l.id)}});
+  let lh="",sel="";
+  const LW=Math.min(1.7,Math.max(.85,Math.sqrt(1120/view.w)*.85));
+  sys.lines.slice().sort((a,b)=>TY[b.type].w-TY[a.type].w).forEach(l=>{const t=TY[l.type],w=t.w*LW,pts=[];
+    for(let i=1;i<l.stops.length;i++){const a=l.stops[i-1],b=l.stops[i],k=[a,b].sort(),us=use.get(k.join("|")),slot=us.indexOf(l.id)-(us.length-1)/2;
+      let seg=offsetLine(segGeo(k[0],k[1],l.type),slot*w*1.15*u);if(k[0]!==a)seg=seg.slice().reverse();pts.push(...(pts.length?seg.slice(1):seg))}
+    if(pts.length<2)return;const d="M"+pts.map(p=>p[0].toFixed(2)+" "+p[1].toFixed(2)).join("L");
+    if(selLine&&selLine.id===l.id)sel=`<path class="lnsel" d="${d}" stroke-width="${(w+9)*u}"/>`;
+    lh+=`<path class="lcase" d="${d}" stroke-width="${(w+2.6)*u}"/><path class="ln" data-l="${l.id}" d="${d}" stroke="${l.color}" stroke-width="${w*u}"${t.dash?` stroke-dasharray="${t.dash.split(" ").map(v=>v*u*w/2.4).join(" ")}"`:""}/>`});
+  $("gMask").setAttribute("d",sys.game?gMaskPath():"");
+  $("gLines").innerHTML=lh;$("gSel").innerHTML=sel;
+  // stations
+  const deg={};sys.lines.forEach(l=>new Set(l.stops).forEach(s=>deg[s]=(deg[s]||0)+1));
+  let sh="",lb="";const showAll=false,lo=[];
+  const ids=Object.keys(sys.stations).sort((a,b)=>(deg[b]||0)-(deg[a]||0)||(ST(b).pop||0)-(ST(a).pop||0));
+  ids.forEach(id=>{const s=ST(id),rr=5*u;lo.push([s.x-rr,s.y-rr,s.x+rr,s.y+rr])});
+  ids.forEach(id=>{const s=ST(id),ix=(deg[id]||0)>1,r=(ix?5.2:3.6)*u*Math.min(1.4,Math.max(.8,Math.sqrt(1120/view.w)*.8));
+    const isSel=selSt===id||(drawing&&drawing.stops.includes(id));
+    sh+=`<circle class="st${isSel?" sel":""}" data-s="${id}" cx="${s.x}" cy="${s.y}" r="${r}" stroke-width="${(ix?2.4:1.8)*u}"/>`;
+    const term=sys.lines.some(l=>l.stops[0]===id||l.stops[l.stops.length-1]===id);
+    const fs=(ix?12.5:11.5)*u,tw=s.name.length*fs*.56;
+    const cands=[[s.x+r+3*u,s.y+fs*.35,"start"],[s.x-r-3*u,s.y+fs*.35,"end"],[s.x,s.y-r-4*u,"middle"],[s.x,s.y+r+fs,"middle"]];
+    for(const [tx,ty,an] of cands){const x0=an==="start"?tx:an==="end"?tx-tw:tx-tw/2,b=[x0,ty-fs*.8,x0+tw,ty+fs*.2];
+      if(!showAll&&lo.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]))continue;
+      lo.push(b);lb+=`<text class="stl" x="${tx}" y="${ty}" text-anchor="${an}" font-size="${fs}" stroke-width="${3.5*u}">${esc(s.name)}</text>`;break}});
+  $("gSt").innerHTML=sh;$("gLbl").innerHTML=lb;
+  let pl="";for(const [p,fs] of PLL){const tw=p.name.length*fs*.55,b=[p.x+3*u,p.y-fs*.7,p.x+4*u+tw,p.y+fs*.4];if(lo.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]))continue;
+    pl+=`<text class="pll" x="${p.x+4*u}" y="${p.y+fs*.35}" font-size="${fs}" stroke-width="${3*u}">${esc(p.name)}</text>`}
+  $("gPlaces").innerHTML=`<path class="pl" d="${plDots}"/>${pl}`;
+  // drawing preview
+  let pv="";if(drawing&&drawing.stops.length&&drawing.hover){const s=ST(drawing.stops[drawing.stops.length-1]);pv=`<path class="prev" d="M${s.x} ${s.y}L${drawing.hover[0]} ${drawing.hover[1]}" stroke-width="${2.4*u}"/>`}
+  if(drawing&&drawing.stops.length>1){const pts=[];for(let i=1;i<drawing.stops.length;i++){const g=segGeo(drawing.stops[i-1],drawing.stops[i],drawing.type);pts.push(...(pts.length?g.slice(1):g))}const LW2=Math.min(1.7,Math.max(.85,Math.sqrt(1120/view.w)*.85)),dd="M"+pts.map(p=>p.join(" ")).join("L");pv=`<path class="lcase" d="${dd}" stroke-width="${(TY[drawing.type].w*LW2+2.6)*u}"/><path class="ln" d="${dd}" stroke="${drawing.color}" stroke-width="${TY[drawing.type].w*LW2*u}"/>`+pv}
+  if(tool==="edit"&&editPrev&&editCur()){const c=editCur(),seg=[editPrev.a,editPrev.b].filter(Boolean).map(id=>`M${ST(id).x} ${ST(id).y}L${editPrev.x} ${editPrev.y}`).join("");
+    pv+=`<path d="${seg}" fill="none" stroke="${c.color}" stroke-width="${3*u}" stroke-dasharray="${5*u} ${4*u}" stroke-linecap="round"/>`}
+  if(hoverSnap){const fs=13*u,lbl=hoverSnap.name+(hoverSnap.pop?"  ·  "+(hoverSnap.pop>=1e6?(hoverSnap.pop/1e6).toFixed(1)+"M":Math.round(hoverSnap.pop/1000)+"k"):"");
+    pv+=`<circle class="ghost${hoverSnap.rm?" rm":""}" cx="${hoverSnap.x}" cy="${hoverSnap.y}" r="${8*u}" stroke-width="${2.4*u}"/><text class="hov" x="${hoverSnap.x}" y="${hoverSnap.y-12*u}" text-anchor="middle" font-size="${fs}" stroke-width="${4*u}">${esc(lbl)}</text>`}
+  pv=aiPreview(u)+pv;$("gPrev").innerHTML=pv;
+  $("empty").hidden=!(sys.lines.length===0&&Object.keys(sys.stations).length===0&&!drawing&&!dismissedEmpty);
+  $("bUndo").disabled=!past.length;$("bRedo").disabled=!future.length;
+}
+
+/* ---------------- hit testing & snapping ---------------- */
+let hoverSnap=null;
+function nearestStation(mx,my,px=13){const u=1/pxPerUnit();let best=null,bd=px*u;for(const [id,s] of Object.entries(sys.stations)){const d=Math.hypot(s.x-mx,s.y-my);if(d<bd){bd=d;best=id}}return best}
+function visMinPop(){const w=view.w;return w>700?300000:w>350?120000:w>160?50000:w>70?20000:0}
+/* Snap to a real city. Each place catches taps within a radius that grows with its population, so the
+   big city wins over its suburbs; zooming in shrinks the radii so smaller towns become reachable.
+   With loose=true (drawing lines), a tap in open country still lands on the nearest town. */
+function nearestPlace(mx,my,loose){const u=1/pxPerUnit();let best=null,bs=0,near=null,nd=(loose?48:0)*u;
+  const GM=sys.game;for(const p of PLACES){const d=Math.hypot(p.x-mx,p.y-my);if(d>60*u)continue;if(GM&&!gInRegion(p))continue;
+    const eff=12*u*Math.max(.75,Math.min(2.6,.75+.6*Math.log10(Math.max(1,p.pop)/20000)));
+    if(d<=eff){const sc=Math.max(1,p.pop)**1.15/((d+6*u)**2);if(!best||sc>bs){best=p;bs=sc}}
+    if(loose&&d<nd){nd=d;near=p}}
+  return best||near}
+function nearestLine(mx,my,px=9){const u=1/pxPerUnit();let best=null,bd=px*u;
+  for(const l of sys.lines)for(let i=1;i<l.stops.length;i++){const g=segGeo(l.stops[i-1],l.stops[i],l.type);for(let j=1;j<g.length;j++){const a={x:g[j-1][0],y:g[j-1][1]},b={x:g[j][0],y:g[j][1]},vx=b.x-a.x,vy=b.y-a.y,L2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1,((mx-a.x)*vx+(my-a.y)*vy)/L2)),d=Math.hypot(a.x+t*vx-mx,a.y+t*vy-my);if(d<bd){bd=d;best=l}}}return best}
+function inInset(x,y){return INSETS.some(b=>x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3])}
+function stationAt(mx,my,create){
+  const ex=nearestStation(mx,my);if(ex)return ex;
+  const p=nearestPlace(mx,my,tool==='line');
+  if(p){const dup=Object.entries(sys.stations).find(([,s])=>s.place===p.key);if(dup)return dup[0];
+    if(!create)return null;const id=uid();sys.stations[id]={name:p.name,x:p.x,y:p.y,lat:p.lat,lon:p.lon,pop:p.pop,place:p.key,rg:p.rg};return id}
+  if(!create)return null;
+  if(inInset(mx,my)){toast("In the Alaska and Hawaii insets, tap a town to place a station.");return null}
+  if(sys.game){const [lo,la]=unproj(mx,my);if(!gInRegion({lat:la,lon:lo})){toast("That's outside your challenge area.");return null}}
+  const [lon,lat]=unproj(mx,my),id=uid(),np=PLACES.reduce((b,p)=>{const d=Math.hypot(p.x-mx,p.y-my);return !b||d<b.d?{p,d}:b},null);sys.stations[id]={name:np?"Near "+np.p.name:"Station "+(Object.keys(sys.stations).length+1),x:+mx.toFixed(1),y:+my.toFixed(1),lat:+lat.toFixed(4),lon:+lon.toFixed(4),pop:0};return id}
+
+/* ---------------- tools ---------------- */
+function setTool(t){tool=t;document.querySelectorAll(".tool[data-tool]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.tool===t));svg.setAttribute("class","t-"+t);
+  if(t!=="line"&&drawing)finishLine();hoverSnap=null;editPrev=null;updateHint();if(pane==="lines")renderPanel();render()}
+function updateHint(){const h=$("hint");let t="";
+  if(tool==="line"&&sys.game&&drawing&&drawing.stops.length>=2){const c=gLineCost(drawing.stops),left=sys.game.budget-c.after;t=`This line: $${c.line.toFixed(1)}B. ${left>=0?`$${left.toFixed(1)}B left after it.`:`That's $${(-left).toFixed(1)}B over budget.`} Tap the next city, or finish.`}
+  else if(tool==="line")t=drawing&&drawing.stops.length?`Drawing ${TY[drawing.type].name}: ${drawing.stops.length} stop${drawing.stops.length>1?"s":""}. Tap the next city. Backspace removes the last one.`:`Tap the first city for a ${TY[curType].name} line. Big cities win; zoom in for smaller towns.`;
+  else if(tool==="station")t="Tap a city to add a station, or anywhere to place your own. Zoom in to reach smaller towns.";
+  else if(tool==="erase")t="Tap a station or a line to delete it.";
+  else if(tool==="edit"){const cur=editCur();t=cur?`Editing ${cur.code}: tap a city to add it (it slots into place), tap one of its stops to remove it. Drag a station to move it.`:"Tap a line to edit it.";}
+  if(!t){h.hidden=true;return}
+  h.innerHTML=`<span>${esc(t)}</span>${tool==="line"&&drawing&&drawing.stops.length>1?`<button class="btn sm" id="hFinish" type="button">Finish line</button>`:""}${tool==="line"&&drawing?`<button class="btn sm" id="hCancel" type="button">Cancel</button>`:""}${tool==="edit"&&editCur()?`<button class="btn sm" id="hDone" type="button">Done</button>`:""}`;h.hidden=false;
+  $("hDone")?.addEventListener("click",()=>setTool("select"));
+  $("hFinish")?.addEventListener("click",finishLine);$("hCancel")?.addEventListener("click",cancelLine)}
+function nextCode(type){const p=TY[type].code;let n=1;const used=new Set(sys.lines.map(l=>l.code));while(used.has(p+n))n++;return p+n}
+function startLine(type,fromLine){if(sys.game)type="HS";const t=TY[type];
+  if(fromLine){drawing={type:fromLine.type,stops:fromLine.stops.slice(),color:fromLine.color,extend:fromLine.id};return}
+  const usedCols=new Set(sys.lines.map(l=>l.color));const col=usedCols.has(t.col)?PAL.find(c=>!usedCols.has(c))||t.col:t.col;
+  drawing={type,stops:[],color:col}}
+function addStop(id){if(!drawing)startLine(curType);const s=drawing.stops;
+  if(s[s.length-1]===id){if(s.length>1)finishLine();return}
+  if(s.includes(id)){if(id===s[0]&&s.length>=3){if(!drawing.snap){snapshot();drawing.snap=true}s.push(id);finishLine();toast("Loop line finished");return}toast(`${ST(id).name} is already on this line`);return}
+  if(!drawing.snap){snapshot();drawing.snap=true}
+  s.push(id);updateHint();render();renderPanel()}
+function finishLine(){if(!drawing)return;const d=drawing;
+  if(sys.game&&d.stops.length>=2){let after;if(d.extend){const l=sys.lines.find(x=>x.id===d.extend),old=l.stops;l.stops=d.stops;after=gCost().total;l.stops=old}else after=gLineCost(d.stops).after;
+    if(after>sys.game.budget+1e-6){toast(`Over budget by $${(after-sys.game.budget).toFixed(1)}B. Press Backspace to drop stops, or Cancel.`);return}}
+  drawing=null;
+  let fbl=null;FB.ext=!!d.extend;
+  if(d.stops.length>=2){if(d.extend){const l=sys.lines.find(x=>x.id===d.extend);if(l){l.stops=d.stops;selLine=l;fbl=l}}
+    else{const t=TY[d.type],l={id:uid(),type:d.type,code:nextCode(d.type),name:"",color:d.color,hd:t.hd,stops:d.stops};
+      l.name=`${ST(l.stops[0]).name}–${ST(l.stops[l.stops.length-1]).name}`;sys.lines.push(l);selLine=l;fbl=l;if(!FB.on)toast(`${l.code} added. Tap the next city to start another line, or open Lines to edit it.`)}}
+  cleanup();updateHint();changed();if(fbl)fbOnLine(fbl)}
+function cancelLine(){if(drawing&&drawing.snap)undo();drawing=null;updateHint();render()}
+function cleanup(){/* drop stations created while drawing that no line uses and that were not placed on their own */}
+/* ---- editing an existing line on the map ---- */
+function editCur(){return selLine&&sys.lines.includes(selLine)?selLine:null}
+function bestInsert(l,x,y){const P=id=>ST(id),d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),p={x,y},s=l.stops;
+  let bi=0,bc=d(p,P(s[0]));const ce=d(P(s[s.length-1]),p);if(ce<bc){bc=ce;bi=s.length}
+  for(let i=1;i<s.length;i++){const c=d(P(s[i-1]),p)+d(p,P(s[i]))-d(P(s[i-1]),P(s[i]));if(c<bc){bc=c;bi=i}}return bi}
+function insertStop(l,id){if(l.stops.includes(id)){toast(`${ST(id).name} is already on ${l.code}`);return}
+  const i=bestInsert(l,ST(id).x,ST(id).y);l.stops.splice(i,0,id);changed();fbOnLine(l,true);
+  toast(`Added ${ST(id).name} to ${l.code}${i===0?" at the start":i===l.stops.length-1?" at the end":` between ${ST(l.stops[i-1]).name} and ${ST(l.stops[i+1]).name}`}`)}
+function removeStop(l,id){if(l.stops.length<=2){toast(`${l.code} needs at least two stops. Delete the line instead.`);return}
+  snapshot();l.stops=l.stops.filter(x=>x!==id);(l.svc||[]).forEach(sv=>sv.skip=sv.skip.filter(x=>x!==id));changed();fbOnLine(l,true);toast(`Removed ${ST(id).name} from ${l.code}`)}
+function editTap(mx,my){const cur=editCur(),ex=nearestStation(mx,my);
+  if(!cur){const l=(ex&&sys.lines.find(x=>x.stops.includes(ex)))||nearestLine(mx,my);if(l){selLine=l;selSt=null;showPane("lines");updateHint();render()}else toast("Tap a line to edit it.");return}
+  if(ex&&cur.stops.includes(ex)){removeStop(cur,ex);return}
+  if(!ex){const ol=nearestLine(mx,my,6);if(ol&&ol!==cur&&!nearestPlace(mx,my,false)){selLine=ol;showPane("lines");updateHint();render();return}}
+  snapshot();const id=ex||stationAt(mx,my,true);if(!id){past.pop();return}if(cur.stops.includes(id)){past.pop();toast(`${ST(id).name} is already on ${cur.code}`);return}insertStop(cur,id)}
+/* ---- moving a station by dragging it ---- */
+let stDrag=null;
+function dragTarget(mx,my,self){const u=1/pxPerUnit();let best=null,bd=12*u;for(const [id,s] of Object.entries(sys.stations)){if(id===self)continue;const d=Math.hypot(s.x-mx,s.y-my);if(d<bd){bd=d;best=id}}
+  if(best)return {kind:"st",id:best,x:ST(best).x,y:ST(best).y,name:ST(best).name};const p=nearestPlace(mx,my,false);if(p)return {kind:"pl",p,x:p.x,y:p.y,name:p.name};return {kind:"raw",x:mx,y:my,name:ST(self).name}}
+function applyDrag(id,t){const s=ST(id);if(!s)return;
+  if(t.kind==="st"){snapshot();sys.lines.forEach(l=>{l.stops=l.stops.map(x=>x===id?t.id:x).filter((x,i,a)=>x!==a[i-1]);(l.svc||[]).forEach(sv=>sv.skip=sv.skip.map(x=>x===id?t.id:x))});
+    sys.lines=sys.lines.filter(l=>l.stops.length>=2);delete sys.stations[id];if(selSt===id)selSt=t.id;changed();toast(`Merged into ${t.name}`);return}
+  if(t.kind==="pl"){if(s.place===t.p.key)return;const dup=Object.entries(sys.stations).find(([,v])=>v.place===t.p.key);if(dup)return applyDrag(id,{kind:"st",id:dup[0],name:dup[1].name});
+    snapshot();Object.assign(s,{name:t.p.name,x:t.p.x,y:t.p.y,lat:t.p.lat,lon:t.p.lon,pop:t.p.pop,place:t.p.key,rg:t.p.rg});changed();toast(`Moved to ${t.p.name}`);return}
+  if(inInset(t.x,t.y)){toast("In the Alaska and Hawaii insets, drop stations on a town.");return}
+  snapshot();const [lon,lat]=unproj(t.x,t.y);Object.assign(s,{x:+t.x.toFixed(2),y:+t.y.toFixed(2),lat:+lat.toFixed(4),lon:+lon.toFixed(4)});if(s.place){delete s.place;s.pop=0}changed()}
+function eraseAt(mx,my){const s=nearestStation(mx,my);
+  if(s){snapshot();delete sys.stations[s];sys.lines.forEach(l=>l.stops=l.stops.filter(x=>x!==s));sys.lines=sys.lines.filter(l=>l.stops.length>=2);if(selSt===s)selSt=null;changed();toast("Station deleted");return}
+  const l=nearestLine(mx,my);if(l){snapshot();sys.lines=sys.lines.filter(x=>x!==l);if(selLine===l)selLine=null;changed();toast(`${l.code} deleted`)}}
+
+/* ---------------- pointer handling (tap to act, drag to pan, pinch to zoom) ---------------- */
+const ptrs=new Map();let pan=null,pinch=null;
+svg.addEventListener("pointerdown",e=>{svg.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),view:{...view}};pan=null;stDrag=null;hoverSnap=null;return}
+  if((tool==="select"||tool==="edit")&&!drawing){const [mx,my]=toMap(e.clientX,e.clientY),sid=nearestStation(mx,my,10);if(sid){stDrag={id:sid,x:e.clientX,y:e.clientY,moved:false,t:null};pan=null;return}}
+  pan={x:e.clientX,y:e.clientY,view:{...view},moved:false}});
+svg.addEventListener("pointermove",e=>{if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch&&ptrs.size===2){const [a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y);const f=d/pinch.d;view={...pinch.view};zoomAt(f,(a.x+b.x)/2,(a.y+b.y)/2);return}
+  if(stDrag&&ptrs.has(e.pointerId)){if(Math.hypot(e.clientX-stDrag.x,e.clientY-stDrag.y)>5)stDrag.moved=true;
+    if(stDrag.moved){const [mx,my]=toMap(e.clientX,e.clientY);stDrag.t=dragTarget(mx,my,stDrag.id);hoverSnap={x:stDrag.t.x,y:stDrag.t.y,name:(stDrag.t.kind==="st"?"Merge into ":"")+stDrag.t.name};render()}return}
+  if(pan){const dx=e.clientX-pan.x,dy=e.clientY-pan.y;if(Math.hypot(dx,dy)>5)pan.moved=true;
+    if(pan.moved){const s=pxPerUnit();view={...pan.view,x:pan.view.x-dx/s,y:pan.view.y-dy/s};svg.classList.add("drag");applyView();return}}
+  const [mx,my]=toMap(e.clientX,e.clientY);
+  if(tool==="line"||tool==="station"){const ex=nearestStation(mx,my);let hs=null;if(ex)hs={x:ST(ex).x,y:ST(ex).y,name:ST(ex).name,ex:1};else{const p=nearestPlace(mx,my,tool==="line");if(p)hs={x:p.x,y:p.y,name:p.name,pop:p.pop}}
+    hoverSnap=hs;if(drawing)drawing.hover=hs?[hs.x,hs.y]:[mx,my];render()}
+  else if(tool==="edit"){const cur=editCur();editPrev=null;if(!cur){hoverSnap=null;render();return}const ex=nearestStation(mx,my);
+    if(ex&&cur.stops.includes(ex)){hoverSnap={x:ST(ex).x,y:ST(ex).y,name:cur.stops.length>2?"Remove "+ST(ex).name:ST(ex).name,rm:1}}
+    else{let hs=null;if(ex)hs={x:ST(ex).x,y:ST(ex).y,name:"Add "+ST(ex).name};else{const p=nearestPlace(mx,my,true);if(p)hs={x:p.x,y:p.y,name:"Add "+p.name,pop:p.pop}}
+      hoverSnap=hs;if(hs){const i=bestInsert(cur,hs.x,hs.y);editPrev={x:hs.x,y:hs.y,a:cur.stops[i-1],b:cur.stops[i]}}}
+    render()}});
+let editPrev=null;
+function endPtr(e){const wasPan=pan&&pan.moved;ptrs.delete(e.pointerId);svg.classList.remove("drag");
+  if(stDrag){const d=stDrag;stDrag=null;hoverSnap=null;if(d.moved&&d.t&&e.type==="pointerup")applyDrag(d.id,d.t);else if(!d.moved&&e.type==="pointerup")tap(e.clientX,e.clientY);render();return}
+  if(pinch){if(ptrs.size<2)pinch=null;pan=null;return}
+  if(pan&&!wasPan&&e.type==="pointerup")tap(e.clientX,e.clientY);pan=null}
+svg.addEventListener("pointerup",endPtr);svg.addEventListener("pointercancel",endPtr);
+svg.addEventListener("wheel",e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*.0018),e.clientX,e.clientY)},{passive:false});
+function tap(cx,cy){const [mx,my]=toMap(cx,cy);dismissedEmpty=true;
+  if(tool==="line"){const id=stationAt(mx,my,true);if(id)addStop(id);return}
+  if(tool==="station"){const ex=nearestStation(mx,my);if(ex){selSt=ex;selLine=null;showPane("build");renderPanel();render();return}
+    snapshot();const id=stationAt(mx,my,true);if(id){selSt=id;changed()}else past.pop();return}
+  if(tool==="erase"){eraseAt(mx,my);return}
+  if(tool==="edit"){editTap(mx,my);return}
+  const s=nearestStation(mx,my);if(s){selSt=s;selLine=null;showPane("build");renderPanel();render();return}
+  const l=nearestLine(mx,my);selLine=l||null;selSt=null;if(l)showPane("lines");renderPanel();render()}
+document.addEventListener("keydown",e=>{if(e.target.matches("input,select,textarea"))return;
+  const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&k==="z"){e.preventDefault();e.shiftKey?redo():undo();return}
+  if((e.ctrlKey||e.metaKey)&&k==="y"){e.preventDefault();redo();return}
+  if(k==="d")setTool("edit");else if(k==="v")setTool("select");else if(k==="s")setTool("station");else if(k==="l")setTool("line");else if(k==="e")setTool("erase");
+  else if(k==="enter"&&drawing)finishLine();else if(k==="backspace"&&drawing&&drawing.stops.length){e.preventDefault();drawing.stops.pop();updateHint();render()}else if(k==="escape"){if(drawing)cancelLine();else{selLine=null;selSt=null;renderPanel();render()}}
+  else if(k==="+"||k==="=")zoomAt(1.4);else if(k==="-")zoomAt(1/1.4)});
+document.querySelectorAll(".tool[data-tool]").forEach(b=>b.addEventListener("click",()=>setTool(b.dataset.tool)));
+$("bUndo").onclick=undo;$("bRedo").onclick=redo;$("zIn").onclick=()=>zoomAt(1.5);$("zOut").onclick=()=>zoomAt(1/1.5);
+$("zFit").onclick=()=>{if(sys.game&&!sys.lines.length)return gFit();fitTo(Object.values(sys.stations).map(s=>[s.x,s.y]))};
+let dismissedEmpty=false;
+$("bStart").onclick=()=>{dismissedEmpty=true;setTool("line")};
+$("bExample").onclick=()=>{loadExample();dismissedEmpty=true};
+
+/* ---------------- panels ---------------- */
+let pane="build";
+function showPane(p){pane=p;document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.p===p));
+  document.querySelectorAll(".pane").forEach(s=>s.hidden=s.id!=="p-"+p);renderPanel()}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showPane(b.dataset.p));
+function typeIcon(t,w=28){return `<svg width="${w}" height="14" viewBox="0 0 28 14" aria-hidden="true"><path d="M2 7H26" stroke="${t.col}" stroke-width="${t.w+1}" stroke-linecap="round"${t.dash?` stroke-dasharray="${t.dash}"`:""}/></svg>`}
+function renderPanel(){const tb=document.querySelector('.tabs [data-p="build"]');if(tb)tb.textContent=sys.game?"Challenge":"Build";const ta=document.querySelector('.tabs [data-p="ai"]');if(ta){ta.hidden=!!sys.game;if(sys.game&&pane==="ai")pane="build"}
+  ({build:pBuild,lines:pLines,trip:pTrip,stats:pStats,mine:pMine,gallery:pGallery,ai:pAI})[pane]();render()}
+function pBuild(){const el=$("p-build");if(sys.game)return pGame();
+  let h=`<div><h3>Kind of train</h3><p class="note">Pick one, then draw a line on the map.</p></div><div class="types">${TYPES.map(t=>`<button class="type" type="button" data-t="${t.id}" aria-pressed="${t.id===curType}">${typeIcon(t)}<b>${esc(t.name)}</b><small>${esc(t.desc)}</small></button>`).join("")}</div>
+   <div class="row"><button class="btn pri" id="bDraw" type="button">${drawing?"Finish line":"Draw a "+esc(TY[curType].name)+" line"}</button>${drawing?`<button class="btn" id="bCancel" type="button">Cancel</button>`:""}</div>`;
+  if(selSt&&ST(selSt)){const s=ST(selSt),ls=sys.lines.filter(l=>l.stops.includes(selSt));
+    h+=`<div class="card"><h3>Station</h3><label class="fld"><span>Name</span><input id="stName" value="${esc(s.name)}" maxlength="60"></label>
+      <p class="note">${s.place?`${esc(s.rg||"")} · population ${fmt(s.pop)}`:"Your own location"} · ${s.lat.toFixed(3)}, ${s.lon.toFixed(3)}</p>
+      <div class="row">${ls.map(l=>`<button class="code" style="--c:${l.color};border:0;cursor:pointer" data-sl="${l.id}" type="button">${esc(l.code)}</button>`).join("")||`<span class="note">No lines yet</span>`}</div>
+      <div class="row"><button class="btn sm" id="stLine" type="button">Start a line here</button><button class="btn sm danger" id="stDel" type="button">Delete station</button></div></div>`}
+  h+=`<div class="card hsfill"><h3>You draw high-speed, Claude does the rest</h3><p class="note">${hsStations().length?`Claude adds the regional, S-Bahn, metro and bus lines that feed your ${hsStations().length} high-speed station${hsStations().length>1?"s":""}. One undo takes it all back.`:"Draw your high-speed lines first. Then Claude fills in the regional, S-Bahn, metro and bus lines that feed them."}</p><button class="btn pri" id="goFill" type="button"${hsStations().length&&SAMPLE?"":" disabled"}>Fill in around my high-speed lines</button></div>`;
+  h+=`<div class="card"><h3>Feedback as you build</h3><label class="chk" style="justify-self:start"><input type="checkbox" id="fbOn"${FB.on?" checked":""}> Show feedback when I finish a line</label><label class="chk" style="justify-self:start"><input type="checkbox" id="fbAi2"${FB.ai?" checked":""}${SAMPLE?"":" disabled"}> Include a quick note from Claude</label></div>`;
+  h+=`<div class="card"><h3>Build with Claude</h3><p class="note">Let Claude build a network on its own while you watch, or suggest metro, S-Bahn, tram and bus lines for you to pick from.</p><button class="btn" id="goAI" type="button">Ask Claude</button></div>`;
+  h+=`<div class="card"><h3>How to</h3><p class="note">Drag to move the map; scroll or pinch to zoom. Stations snap to real towns and take their populations. Tap a line's last stop again, press Enter or use Finish line to end it. V, S, L and E switch tools; Ctrl+Z undoes.</p></div>`;
+  el.innerHTML=h;
+  $("goAI").onclick=()=>showPane("ai");$("goFill").onclick=fillAroundHS;
+  $("fbOn").onchange=e=>{FB.on=e.target.checked;fbSavePref();renderFB()};$("fbAi2").onchange=e=>{FB.ai=e.target.checked;fbSavePref();renderFB()};
+  el.querySelectorAll(".type").forEach(b=>b.onclick=()=>{curType=b.dataset.t;if(drawing&&!drawing.extend){drawing.type=curType;drawing.color=TY[curType].col}renderPanel();updateHint();render()});
+  $("bDraw").onclick=()=>{if(drawing)finishLine();else setTool("line")};$("bCancel")?.addEventListener("click",cancelLine);
+  if(selSt&&ST(selSt)){$("stName").onchange=e=>{snapshot();ST(selSt).name=e.target.value.trim()||ST(selSt).name;changed()};
+    $("stDel").onclick=()=>{snapshot();const s=selSt;delete sys.stations[s];sys.lines.forEach(l=>l.stops=l.stops.filter(x=>x!==s));sys.lines=sys.lines.filter(l=>l.stops.length>=2);selSt=null;changed()};
+    $("stLine").onclick=()=>{setTool("line");startLine(curType);addStop(selSt)};
+    el.querySelectorAll("[data-sl]").forEach(b=>b.onclick=()=>{selLine=sys.lines.find(l=>l.id===b.dataset.sl);showPane("lines");render()})}}
+const tshort=m=>{m=Math.round(m);return m>=60?Math.floor(m/60)+":"+String(m%60).padStart(2,"0"):m+"m"};
+function patTable(l,s){const svs=svcList(l);
+  const head=svs.map((sv,k)=>`<th scope="col"><span class="pn">${esc(sv.name)}</span><small>${esc(freq(sv.hd))}</small></th>`).join("");
+  const rows=l.stops.map((id,i)=>`<tr><th scope="row"><span class="dot" style="--c:${l.color}"></span><span class="sn">${esc(ST(id).name)}</span><span class="mv"><button class="x" data-mv="${i}:-1" type="button" aria-label="Move ${esc(ST(id).name)} up"${i?"":" disabled"}>▲</button><button class="x" data-mv="${i}:1" type="button" aria-label="Move ${esc(ST(id).name)} down"${i<l.stops.length-1?"":" disabled"}>▼</button></span><button class="x" data-rm="${i}" aria-label="Remove ${esc(ST(id).name)} from this line" type="button">×</button></th>${svs.map((sv,k)=>{const c=s.per[k].cum[i];
+      if(k===0)return `<td>${i?tshort(c):"0"}</td>`;
+      const on=c!=null,out=!on&&(i<s.per[k].a||i>s.per[k].b);
+      return `<td><button class="tg${on?" on":""}" data-tg="${k}:${i}" type="button" aria-pressed="${on}" aria-label="${esc(sv.name)} ${on?"stops at":"skips"} ${esc(ST(id).name)}">${on?(c?tshort(c):"0"):out?"":"↓"}</button></td>`}).join("")}</tr>`).join("");
+  const foot=svs.map((sv,k)=>{const r=s.per[k];return `<td><b>${r.served>=2?hm(r.min):"—"}</b>${k&&r.served>=2&&s.per[0].min?`<small>${Math.round((1-r.min/ (svcTimes(l,{skip:[]}).cum[r.b]-svcTimes(l,{skip:[]}).cum[r.a]||1))*100)}% faster</small>`:""}</td>`}).join("");
+  const ctl=(l.svc||[]).map((sv,k)=>`<div class="svrow"><input aria-label="Service name" data-sn="${k}" value="${esc(sv.name)}" maxlength="24"><select aria-label="${esc(sv.name)} frequency" data-sh="${k}">${HDS.map(v=>`<option value="${v}"${v===sv.hd?" selected":""}>${esc(freq(v))}</option>`).join("")}</select><button class="x" data-sd="${k}" aria-label="Delete ${esc(sv.name)}" type="button">×</button></div>`).join("");
+  return `<div class="svc"><h3>Services &amp; stopping patterns</h3>
+   <div class="patwrap"><table class="pat"><thead><tr><th scope="col">Station</th>${head}</tr></thead><tbody>${rows}</tbody><tfoot><tr><th scope="row">End to end</th>${foot}</tr></tfoot></table></div>
+   ${ctl}
+   ${l.stops.length>=3?`<div class="row">${["X","L","A","S","C"].map(k=>`<button class="btn sm" data-add="${k}" type="button">+ ${k==="A"?"Skip-stop":SVK[k]}</button>`).join("")}</div>
+   <p class="note">Tap a time to make that service skip the station, or ↓ to add the stop back. A service that skips the stations at either end runs only part of the line.</p>`:`<p class="note">Add a third station to run express or limited trains.</p>`}</div>`}
+/* Claude suggests three names for a line */
+let NM={line:null,busy:false,list:[],err:"",ctl:null};
+function nameBox(l){if(!SAMPLE)return "";const mine=NM.line===l.id;
+  return `<div class="nmbox">${mine&&NM.list.length?`<div class="nmlist">${NM.list.map((n,i)=>`<button class="nmc" data-nm="${i}" type="button"><b>${esc(n.name)}</b>${n.why?`<small>${esc(n.why)}</small>`:""}</button>`).join("")}</div>`:""}
+   <div class="row"><button class="btn sm" id="nmGo" type="button"${mine&&NM.busy?" disabled":""}>${mine&&NM.busy?"Thinking of names…":mine&&NM.list.length?"Three more":"✦ Suggest 3 names"}</button>${mine&&NM.busy?`<button class="btn sm" id="nmStop" type="button">Stop</button>`:""}${mine&&NM.err?`<span class="note" role="alert">${esc(NM.err)}</span>`:""}</div></div>`}
+function nameWire(l){$("nmGo")?.addEventListener("click",()=>nameAsk(l));$("nmStop")?.addEventListener("click",()=>NM.ctl?.abort());
+  document.querySelectorAll("[data-nm]").forEach(b=>b.onclick=()=>{const n=NM.list[+b.dataset.nm];if(!n)return;snapshot();l.name=n.name;NM.list=[];changed();toast(`Renamed to ${n.name}`)})}
+async function nameAsk(l){if(NM.busy)return;const prev=NM.line===l.id?NM.list.map(n=>n.name):[];NM={line:l.id,busy:true,list:[],err:"",ctl:new AbortController()};renderPanel();
+  const t=TY[l.type],s=lineStats(l),others=sys.lines.filter(x=>x!==l).map(x=>x.name).slice(0,80);
+  const prompt=`Suggest names for a ${t.name} line (${t.desc}) in a fictional North American rail and transit system.
+It runs ${l.stops.map(id=>ST(id).name+(ST(id).rg?", "+ST(id).rg:"")).join(" - ")}: ${Math.round(s.mi)} miles, ${l.stops.length} stops, trains ${freq(l.hd)}.
+Give exactly 3 names, each a different style:
+1. Descriptive: the corridor, region or landscape it serves (like "Front Range Line" or "Gulf Coast Express").
+2. Heritage: a real historic train, railroad, trail or figure tied to this route (like "The Sunset Limited" or "Chisholm Trail").
+3. Catchy: a short, memorable brand name a transit agency might use.
+Use real local geography and history. Keep each name under 32 characters. Each must differ from these names already in use: ${[...others,...prev].join("; ")||"(none)"}.
+Reply with only JSON: {"names":[{"name":"...","why":"under 12 words on where the name comes from"}]}`;
+  try{const r=await SAMPLE.json(prompt,{modelTier:"quick",cache:false,signal:NM.ctl.signal});
+    NM.list=(Array.isArray(r&&r.names)?r.names:Array.isArray(r)?r:[]).map(n=>typeof n==="string"?{name:n}:n).filter(n=>n&&n.name).slice(0,3).map(n=>({name:String(n.name).trim().slice(0,40),why:String(n.why||"").trim().slice(0,90)}));
+    if(!NM.list.length)NM.err="No names came back. Try again."}
+  catch(e){const c=e&&e.code;NM.err=c==="cancelled"?"":["not_granted","sampling_disabled","capability_disabled","not_declared","capability_removed"].includes(c)?"Claude isn't allowed for this page. Turn it on from the page's Permissions menu.":c==="rate_limited"?(e.reason==="usage_limit"?"You've reached your Claude usage limit.":"Claude is busy. Try again in a moment."):"Couldn't get names this time. Try again."}
+  NM.busy=false;NM.ctl=null;if(pane==="lines"&&selLine&&selLine.id===l.id)renderPanel()}
+function pLines(){const el=$("p-lines");
+  if(!sys.lines.length){el.innerHTML=`<div class="card"><h3>No lines yet</h3><p class="note">Choose a kind of train on the Build tab, then tap cities on the map in order.</p><button class="btn pri" id="lgo" type="button">Draw a line</button></div>`;$("lgo").onclick=()=>setTool("line");return}
+  let h="";
+  if(selLine&&sys.lines.includes(selLine)){const l=selLine,t=TY[l.type],s=lineStats(l);
+    h+=`<div class="card"><div class="row"><span class="code" style="--c:${l.color}">${esc(l.code)}</span><b style="flex:1;min-width:0">${esc(l.name)}</b><button class="x" id="lClose" aria-label="Close" type="button">×</button></div>
+     <div class="row"><label class="fld"><span>Name</span><input id="lName" value="${esc(l.name)}" maxlength="80"></label><label class="fld" style="flex:0 1 90px"><span>Code</span><input id="lCode" value="${esc(l.code)}" maxlength="8"></label></div>
+     ${nameBox(l)}
+     <div class="row"><label class="fld"><span>Kind</span><select id="lType">${TYPES.filter(x=>!sys.game||x.id==="HS").map(x=>`<option value="${x.id}"${x.id===l.type?" selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+       <label class="fld"><span>Trains</span><select id="lHd">${HDS.map(v=>`<option value="${v}"${v===l.hd?" selected":""}>${esc(freq(v))}</option>`).join("")}</select></label></div>
+     <div class="sw" role="group" aria-label="Line colour">${PAL.map(c=>`<button type="button" style="background:${c}" data-c="${c}" aria-pressed="${c===l.color}" aria-label="Colour ${c}"></button>`).join("")}</div>
+     <div class="facts"><div><b>${fmt(s.mi)}</b><span>miles</span></div><div><b>${hm(s.min)}</b><span>end to end</span></div><div><b>${fmt(s.mi/(s.min/60)||0)}</b><span>avg mph</span></div>
+       <div><b>${l.stops.length}</b><span>stations</span></div><div><b>${s.fleet}</b><span>trains needed</span></div><div><b>$${(s.mi*t.cost/1000).toFixed(1)}B</b><span>to build</span></div></div>
+     ${patTable(l,s)}
+     <div class="row"><button class="btn sm pri" id="lEdit" type="button">${tool==="edit"?"Editing on the map…":"Add or remove stops on the map"}</button><button class="btn sm" id="lExt" type="button">Extend from the end</button><button class="btn sm" id="lRev" type="button">Reverse</button><button class="btn sm" id="lDup" type="button">Duplicate</button><button class="btn sm danger" id="lDel" type="button">Delete line</button></div></div>`}
+  h+=`<div><h3>${sys.lines.length} line${sys.lines.length>1?"s":""}</h3></div><div class="llist">${sys.lines.map(l=>{const s=lineStats(l);return `<button class="lrow${selLine===l?" on":""}" data-l="${l.id}" type="button"><span class="code" style="--c:${l.color}">${esc(l.code)}</span><span>${esc(l.name)}</span><em>${fmt(s.mi)} mi · ${hm(s.min)}${(l.svc||[]).length?` · +${l.svc.length}`:""}</em></button>`}).join("")}</div>`;
+  el.innerHTML=h;
+  el.querySelectorAll(".lrow").forEach(b=>b.onclick=()=>{selLine=sys.lines.find(l=>l.id===b.dataset.l);selSt=null;renderPanel();render();
+    const pts=selLine.stops.map(id=>[ST(id).x,ST(id).y]);fitTo(pts,80)});
+  if(selLine&&sys.lines.includes(selLine)){const l=selLine;
+    $("lClose").onclick=()=>{selLine=null;renderPanel();render()};
+    $("lName").onchange=e=>{snapshot();l.name=e.target.value.trim()||l.name;changed()};
+    nameWire(l);
+    $("lCode").onchange=e=>{snapshot();l.code=e.target.value.trim().toUpperCase()||l.code;changed()};
+    $("lType").onchange=e=>{snapshot();l.type=e.target.value;l.hd=TY[l.type].hd;changed()};
+    $("lHd").onchange=e=>{snapshot();l.hd=+e.target.value;changed()};
+    el.querySelectorAll(".sw button").forEach(b=>b.onclick=()=>{snapshot();l.color=b.dataset.c;changed()});
+    el.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{snapshot();const gone=l.stops.splice(+b.dataset.rm,1)[0];if(!l.stops.includes(gone))(l.svc||[]).forEach(sv=>sv.skip=sv.skip.filter(x=>x!==gone));if(l.stops.length<2){sys.lines=sys.lines.filter(x=>x!==l);selLine=null}changed()});
+    $("lExt").onclick=()=>{setTool("line");startLine(l.type,l);updateHint();render()};
+    $("lEdit").onclick=()=>{selLine=l;setTool("edit");renderPanel();toast(`Tap cities to add them to ${l.code}, or its stops to remove them`)};
+    el.querySelectorAll("[data-mv]").forEach(b=>b.onclick=()=>{const [i,d]=b.dataset.mv.split(":").map(Number),j=i+d;if(j<0||j>=l.stops.length)return;snapshot();[l.stops[i],l.stops[j]]=[l.stops[j],l.stops[i]];changed()});
+    el.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{snapshot();l.svc=l.svc||[];const k=b.dataset.add;
+      if(k==="A"){l.svc.push(autoSvc(l,"A"),autoSvc(l,"B"))}else l.svc.push(autoSvc(l,k));changed()});
+    el.querySelectorAll("[data-tg]").forEach(b=>b.onclick=()=>{const [k,i]=b.dataset.tg.split(":").map(Number),sv=l.svc[k-1],id=l.stops[i];if(!sv)return;
+      const sk=new Set(sv.skip);if(sk.has(id))sk.delete(id);else{sk.add(id);if(l.stops.filter(s=>!sk.has(s)).length<2){toast("A service needs at least two stops.");return}}
+      snapshot();sv.skip=l.stops.filter(s=>sk.has(s));changed()});
+    el.querySelectorAll("[data-sn]").forEach(e=>e.onchange=()=>{snapshot();l.svc[+e.dataset.sn].name=e.value.trim()||l.svc[+e.dataset.sn].name;changed()});
+    el.querySelectorAll("[data-sh]").forEach(e=>e.onchange=()=>{snapshot();l.svc[+e.dataset.sh].hd=+e.value;changed()});
+    el.querySelectorAll("[data-sd]").forEach(b=>b.onclick=()=>{snapshot();l.svc.splice(+b.dataset.sd,1);changed()});
+    $("lRev").onclick=()=>{snapshot();l.stops.reverse();changed()};
+    $("lDup").onclick=()=>{snapshot();const c={...JSON.parse(JSON.stringify(l)),id:uid(),code:nextCode(l.type)};sys.lines.push(c);selLine=c;changed()};
+    $("lDel").onclick=()=>{snapshot();sys.lines=sys.lines.filter(x=>x!==l);selLine=null;changed();toast(`${l.code} deleted`)}}}
+/* journey planner: fastest route with transfers (half the headway to wait, plus 3 minutes to change) */
+let trip={from:"",to:""};
+function tripSearch(from,to){const R=[];sys.lines.forEach(l=>{const s=lineStats(l);svcList(l).forEach((sv,k)=>{const r=s.per[k];if(r.served<2)return;const st=[],tm=[];
+    l.stops.forEach((id,i)=>{if(r.cum[i]!=null){st.push(id);tm.push(r.cum[i])}});R.push({l,sv,st,tm})})});
+  const best=new Map(),pq=[];const push=(t,s,ri,prev)=>{const k=s+"@"+ri;if(best.has(k)&&best.get(k).t<=t)return;best.set(k,{t,s,li:ri,prev});pq.push(k)};
+  R.forEach((r,ri)=>r.st.includes(from)&&push(Math.min(r.sv.hd,60)/2,from,ri,null));let end=null;
+  while(pq.length){pq.sort((a,b)=>best.get(b).t-best.get(a).t);const k=pq.pop(),n=best.get(k);if(n.t>(best.get(k)||n).t)continue;if(n.s===to){end=n;break}
+    const r=R[n.li],i=r.st.indexOf(n.s);
+    for(const j of [i-1,i+1]){if(j<0||j>=r.st.length)continue;push(n.t+Math.abs(r.tm[j]-r.tm[i])+(j>i?0:0),r.st[j],n.li,k)}
+    R.forEach((r2,rj)=>{if(rj!==n.li&&r2.st.includes(n.s))push(n.t+Math.min(r2.sv.hd,60)/2+(r2.l===r.l?1:3),n.s,rj,k)})}
+  return {end,best,R}}
+function pTrip(){const el=$("p-trip"),ids=Object.keys(sys.stations).filter(id=>sys.lines.some(l=>l.stops.includes(id))).sort((a,b)=>ST(a).name.localeCompare(ST(b).name));
+  if(ids.length<2){el.innerHTML=`<div class="card"><h3>Plan a trip</h3><p class="note">Draw at least one line to plan trips on your system.</p></div>`;return}
+  if(!ids.includes(trip.from))trip.from=ids[0];if(!ids.includes(trip.to)||trip.to===trip.from)trip.to=ids.find(i=>i!==trip.from);
+  const opt=v=>ids.map(id=>`<option value="${id}"${id===v?" selected":""}>${esc(ST(id).name)}</option>`).join("");
+  let h=`<div class="card"><h3>Plan a trip</h3><div class="row"><label class="fld"><span>From</span><select id="tFrom">${opt(trip.from)}</select></label><label class="fld"><span>To</span><select id="tTo">${opt(trip.to)}</select></label></div></div>`;
+  const tr=renderTrip();
+  h+=tr||`<div class="card"><p class="note">These stations aren't connected yet. Add a line or a transfer between them.</p></div>`;
+  el.innerHTML=h;$("tFrom").onchange=e=>{trip.from=e.target.value;pTrip()};$("tTo").onchange=e=>{trip.to=e.target.value;pTrip()}}
+function renderTrip(){const {end,best,R}=tripSearch(trip.from,trip.to),lines=R;
+  if(!end)return "";const path=[];let n=end;while(n){path.push(n);n=n.prev?best.get(n.prev):null}path.reverse();
+  const legs=[];path.forEach(p=>{const last=legs[legs.length-1];if(!last||last.li!==p.li)legs.push({li:p.li,from:p.s,to:p.s,t0:p.t,t1:p.t,n:0});else{last.to=p.s;last.t1=p.t;last.n++}});
+  const rides=legs.filter(g=>g.n>0),drive=miles(ST(trip.from),ST(trip.to))*1.2/60*60+10;
+  return `<div class="card"><div class="facts"><div><b>${hm(end.t)}</b><span>door to door</span></div><div><b>${Math.max(0,rides.length-1)}</b><span>changes</span></div><div><b>${hm(drive)}</b><span>by car</span></div></div>
+    <div class="legs">${rides.map(g=>{const l=lines[g.li];return `<div class="leg"><span class="code" style="--c:${l.l.color}">${esc(l.l.code)}</span><div>${esc(ST(g.from).name)} → ${esc(ST(g.to).name)}<small>${l.sv.kind==="base"?"":esc(l.sv.name)+" · "}${g.n} stop${g.n>1?"s":""} · ${freq(l.sv.hd)}</small></div><b>${hm(g.t1-g.t0)}</b></div>`}).join("")}</div>
+    <p class="note">Includes waiting half the time between trains and 3 minutes for each change.</p></div>`}
+function pStats(){const el=$("p-stats"),s=systemStats();
+  el.innerHTML=`<div class="card"><h3>${esc(sys.name)}</h3><div class="facts"><div><b>${s.lines}</b><span>lines</span></div><div><b>${s.stations}</b><span>stations</span></div><div><b>${fmt(s.mi)}</b><span>route miles</span></div>
+    <div><b>$${(s.cost/1000).toFixed(1)}B</b><span>to build</span></div><div><b>${s.pop>=1e6?(s.pop/1e6).toFixed(1)+"M":fmt(s.pop)}</b><span>people served</span></div><div><b>${Object.values(s.by).reduce((a,b)=>a+b.fleet,0)}</b><span>trains</span></div></div></div>
+   <div class="card"><h3>By kind of train</h3><table><thead><tr><th>Kind</th><th>Lines</th><th>Miles</th><th>Trains</th></tr></thead><tbody>${TYPES.filter(t=>s.by[t.id]).map(t=>`<tr><td>${typeIcon(t,20)} ${esc(t.name)}</td><td>${s.by[t.id].n}</td><td>${fmt(s.by[t.id].mi)}</td><td>${s.by[t.id].fleet}</td></tr>`).join("")||`<tr><td colspan="4" class="note">No lines yet</td></tr>`}</tbody></table></div>
+   <p class="note">Costs use typical figures per mile of new track (high-speed about $65M, metro about $300M in tunnel, regional about $8M on upgraded freight track) plus $20M per station. Populations come from the towns your stations sit on.</p>`}
+
+/* ---------------- saving: your account (db), or this browser ---------------- */
+let DB=null,USER=null,ME=null,canWrite=true,dl=null,saveT=0,saving=false,dirty=false,mine=[],gallery=[];
+function setSave(t,c){const e=$("saveState");e.textContent=t;e.className="pill"+(c?" "+c:"")}
+function scheduleSave(){dirty=true;setSave("Unsaved changes");clearTimeout(saveT);saveT=setTimeout(saveNow,1200)}
+function sysDoc(){const d={id:sys.id,name:sys.name,created:sys.created,updated:sys.updated,stations:sys.stations,lines:sys.lines};if(sys.game)d.game=sys.game;return d}
+async function saveNow(){if(saving){clearTimeout(saveT);saveT=setTimeout(saveNow,600);return}
+  if(!dirty)return;saving=true;dirty=false;
+  const body=sysDoc();
+  try{localStorage.setItem("rb-current",JSON.stringify(body))}catch(e){}
+  if(DB&&ME&&canWrite){setSave("Saving…");
+    try{await DB.collection("data/users/"+ME).doc(sys.id).set({...body,sum:summary()});setSave("Saved to your account","ok");upsertMine(body)}
+    catch(e){if(e&&e.code==="invalid_argument"){canWrite=false;setSave("Saved in this browser")}else if(e&&e.code==="quota_exceeded"){setSave("Storage full","bad");toast("Your account's storage for this page is full. Delete an old system to save more.")}else{dirty=true;setSave("Not saved, retrying","bad");clearTimeout(saveT);saveT=setTimeout(saveNow,4000)}}}
+  else setSave("Saved in this browser");
+  saving=false}
+function summary(){const s=systemStats();return {lines:s.lines,stations:s.stations,mi:Math.round(s.mi)}}
+function upsertMine(b){const i=mine.findIndex(m=>m.id===b.id),row={id:b.id,name:b.name,updated:b.updated,sum:summary()};if(i>=0)mine[i]=row;else mine.unshift(row);mine.sort((a,b)=>b.updated-a.updated);if(pane==="mine")pMine()}
+async function loadMine(){if(!DB||!ME)return;try{const q=await DB.collection("data/users/"+ME).orderBy("updated","desc").limit(100).get();
+  mine=q.docs.map(d=>{const v=d.data();return {id:d.id,name:v.name,updated:v.updated,sum:v.sum||{}}});if(pane==="mine")pMine()}catch(e){}}
+async function openSystem(id){if(!DB||!ME)return;try{const d=await DB.collection("data/users/"+ME).doc(id).get();if(!d.exists)return;const v=d.data();
+  sys=JSON.parse(JSON.stringify({id:v.id||id,name:v.name,created:v.created,updated:v.updated,stations:v.stations||{},lines:v.lines||[],...(v.game?{game:v.game}:{})}));afterLoad();setSave("Saved to your account","ok")}catch(e){toast("Couldn't open that system. Try again.")}}
+function afterLoad(){past=[];future=[];selLine=null;selSt=null;drawing=null;gCache={key:"",r:null};$("sysName").value=sys.name;dismissedEmpty=true;render();renderPanel();renderHUD();
+  const pts=Object.values(sys.stations).map(s=>[s.x,s.y]);if(pts.length)fitTo(pts,60)}
+function pMine(){const el=$("p-mine");
+  let h=`<div class="card"><h3>Where your work is kept</h3><p class="note">${DB&&ME&&canWrite?"Systems save to your account automatically and only you can see them. Share one to the gallery to show it to everyone.":"Your system is kept in this browser only. Sign in to claude.ai to keep systems in your account; use Export to keep a copy as a file."}</p>
+    <div class="row"><button class="btn sm" id="mNew" type="button">New blank system</button><button class="btn sm" id="mDup" type="button">Duplicate this one</button></div></div>`;
+  if(DB&&ME&&canWrite){h+=`<div><h3>${mine.length} saved</h3></div><div class="llist">${mine.map(m=>`<div class="sys${m.id===sys.id?" cur":""}"><b>${esc(m.name||"Untitled system")}</b><span class="row">${m.id===sys.id?`<span class="pill">Open</span>`:`<button class="btn sm" data-open="${m.id}" type="button">Open</button>`}<button class="x" data-del="${m.id}" aria-label="Delete ${esc(m.name||"system")}" type="button">×</button></span>
+    <small>${m.sum?.lines||0} lines · ${m.sum?.stations||0} stations · ${fmt(m.sum?.mi||0)} mi · ${new Date(m.updated).toLocaleDateString()}</small></div>`).join("")||`<p class="note">Nothing saved yet. Your first change saves this system.</p>`}</div>`}
+  el.innerHTML=h;$("mNew").onclick=newSystem;$("mDup").onclick=()=>{const c=JSON.parse(JSON.stringify(sys));c.id=uid();c.name=sys.name+" (copy)";c.created=c.updated=Date.now();sys=c;afterLoad();scheduleSave();toast("Duplicated")};
+  el.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openSystem(b.dataset.open));
+  el.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirmBox(`Delete “${(mine.find(m=>m.id===b.dataset.del)||{}).name||"this system"}”?`,"It is removed from your account for good.","Delete",async()=>{
+    try{await DB.collection("data/users/"+ME).doc(b.dataset.del).delete();mine=mine.filter(m=>m.id!==b.dataset.del);if(b.dataset.del===sys.id){sys=blankSystem();afterLoad()}pMine();toast("Deleted")}catch(e){toast("Couldn't delete it. Try again.")}}))}
+function newSystem(){if(drawing)cancelLine();sys=blankSystem();gCache={key:"",r:null};dismissedEmpty=false;afterLoad();view={x:-60,y:-60,w:1120,h:760};applyView();setSave("Not saved yet")}
+$("bNew").onclick=newSystem;$("bGame").onclick=gPicker;$("bGame2").onclick=()=>{dismissedEmpty=true;gPicker()};
+$("sysName").onchange=e=>{snapshot();sys.name=e.target.value.trim()||"Untitled system";changed()};
+
+/* ---------------- gallery: everyone's shared systems ---------------- */
+let galLoaded=false,galErr="";
+function subscribeGallery(){if(!DB)return;const timer=setTimeout(()=>{if(!galLoaded){galErr="The gallery can't be reached right now.";if(pane==="gallery")pGallery()}},10000);
+  DB.collection("gallery").onSnapshot(q=>{gallery=[];q.docs.forEach(d=>{const v=d.data();(v.items||[]).forEach(it=>gallery.push({...it,owner:d.id}))});gallery.sort((a,b)=>b.shared-a.shared);
+    if(!q.metadata.fromCache){galLoaded=true;galErr="";clearTimeout(timer)}if(pane==="gallery")pGallery()},e=>{clearTimeout(timer);galErr="The gallery isn't available here.";if(pane==="gallery")pGallery()})}
+function thumb(s){const pts=Object.values(s.stations||{});if(!pts.length)return `<svg viewBox="0 0 96 72"></svg>`;
+  let x0=Math.min(...pts.map(p=>p.x)),x1=Math.max(...pts.map(p=>p.x)),y0=Math.min(...pts.map(p=>p.y)),y1=Math.max(...pts.map(p=>p.y));const w=Math.max(10,x1-x0),h=Math.max(8,y1-y0),pad=Math.max(w,h)*.12;
+  return `<svg viewBox="${x0-pad} ${y0-pad} ${w+2*pad} ${h+2*pad}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${(s.lines||[]).map(l=>`<path d="M${l.stops.filter(id=>s.stations[id]).map(id=>s.stations[id].x+" "+s.stations[id].y).join("L")}" fill="none" stroke="${l.color}" stroke-width="${Math.max(w,h)/40}" stroke-linecap="round" stroke-linejoin="round"/>`).join("")}</svg>`}
+async function pGallery(){const el=$("p-gallery");
+  if(!DB){el.innerHTML=`<div class="card"><h3>Gallery</h3><p class="note">The gallery needs you to be signed in to claude.ai.</p></div>`;return}
+  let h=`<div class="card"><h3>Gallery</h3><p class="note">Systems people have shared. Open one to look at it or build on your own copy.</p><button class="btn sm" id="gShare" type="button">Share this system</button></div>`;
+  if(galErr)h+=`<p class="note">${esc(galErr)}</p>`;else if(!galLoaded&&!gallery.length)h+=`<p class="note">Loading the gallery…</p>`;
+  else if(!gallery.length)h+=`<p class="note">Nobody has shared a system yet. Yours could be the first.</p>`;
+  let names={};if(USER&&gallery.length){try{names=await USER.profiles([...new Set(gallery.map(g=>g.owner))])}catch(e){}}
+  h+=`<div class="gal">${gallery.map((g,i)=>`<div class="gcard">${thumb(g.sys)}<div style="min-width:0"><b>${esc(g.sys.name||"Untitled system")}</b><small>by <span data-n="${i}"></span> · ${g.sum?.lines||0} lines · ${fmt(g.sum?.mi||0)} mi</small>
+     <div class="row"><button class="btn sm" data-g="${i}" type="button">Open a copy</button>${g.owner===ME?`<button class="btn sm danger" data-un="${g.id}" type="button">Remove</button>`:""}</div></div></div>`).join("")}</div>`;
+  el.innerHTML=h;
+  el.querySelectorAll("[data-n]").forEach(s=>{const g=gallery[+s.dataset.n];s.textContent=(g.owner===ME?"you":(names[g.owner]?.name||"Someone"))});
+  $("gShare").onclick=shareToGallery;
+  el.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const g=gallery[+b.dataset.g];const c=JSON.parse(JSON.stringify(g.sys));c.id=uid();c.name=(g.sys.name||"System")+" (copy)";c.created=c.updated=Date.now();sys=c;afterLoad();scheduleSave();toast("Opened your own copy")});
+  el.querySelectorAll("[data-un]").forEach(b=>b.onclick=()=>unshare(b.dataset.un))}
+async function shareToGallery(){if(!sys.lines.length){toast("Draw at least one line before sharing.");return}
+  if(!DB||!ME){toast("Sign in to claude.ai to share to the gallery.");return}
+  confirmBox(`Share “${sys.name}” to the gallery?`,"Everyone who can open Rail Builder will see this system and can copy it. Sharing again later updates it.","Share",async()=>{
+    try{const ref=DB.doc("gallery/"+ME),cur=await ref.get();let items=cur.exists?(cur.data().items||[]).slice():[];items=items.filter(i=>i.id!==sys.id);
+      items.unshift({id:sys.id,shared:Date.now(),sum:summary(),sys:sysDoc()});items=items.slice(0,6);await ref.set({items});toast("Shared to the gallery");showPane("gallery")}
+    catch(e){toast(e&&e.code==="invalid_argument"?"You can't share from this view. Ask the owner for Contributor access.":e&&e.code==="quota_exceeded"?"The gallery is full.":"Couldn't share it. Try again.")}})}
+async function unshare(id){try{const ref=DB.doc("gallery/"+ME),cur=await ref.get();const items=(cur.exists?cur.data().items||[]:[]).filter(i=>i.id!==id);await ref.set({items});toast("Removed from the gallery")}catch(e){toast("Couldn't remove it. Try again.")}}
+$("bShare").onclick=shareToGallery;
+
+/* ---------------- Ask Claude: suggest local transit (metro, S-Bahn, tram, buses) ---------------- */
+let SAMPLE=null,aiState={center:"",kinds:{U:true,S:true,T:false,B:true},size:"M",notes:"",busy:false,ctl:null,props:[],err:"",raw:""};
+function projLL(lon,lat){const [x,y]=raw(lon,lat);return [OX+K*(x-CX),OY-K*(y-CY)]}
+const AIK={U:"Metro",S:"S-Bahn",T:"Tram",B:"Bus"};
+function aiCenters(){const st=Object.entries(sys.stations).filter(([,s])=>s.pop>=40000).sort((a,b)=>b[1].pop-a[1].pop);
+  const seen=new Set(st.map(([,s])=>s.place));const extra=PLACES.filter(p=>p.pop>=150000&&!seen.has(p.key)).slice(0,400);
+  return {st,extra}}
+function aiCenter(){const v=aiState.center;if(v.startsWith("s:")&&ST(v.slice(2))){const s=ST(v.slice(2));return {name:s.name,rg:s.rg||"",x:s.x,y:s.y,lat:s.lat,lon:s.lon,pop:s.pop}}
+  if(v.startsWith("p:")){const p=PLACES.find(q=>q.key===v.slice(2));if(p)return p}
+  const {st,extra}=aiCenters();if(selSt&&ST(selSt)){aiState.center="s:"+selSt;const s=ST(selSt);return {name:s.name,rg:s.rg||"",x:s.x,y:s.y,lat:s.lat,lon:s.lon,pop:s.pop}}
+  if(st.length){aiState.center="s:"+st[0][0];return aiCenter()}if(extra.length){aiState.center="p:"+extra[0].key;return extra[0]}return null}
+function pAI(){const el=$("p-ai");
+  if(!SAMPLE){el.innerHTML=`<div class="card"><h3>Ask Claude</h3><p class="note">${window.claude?"Asking Claude isn't available in this view. Open the page in claude.ai while signed in.":"Asking Claude works when this page is open in claude.ai."}</p></div>`;return}
+  const c=aiCenter(),{st,extra}=aiCenters();
+  const opt=`${st.length?`<optgroup label="Your stations">${st.map(([id,s])=>`<option value="s:${id}"${aiState.center==="s:"+id?" selected":""}>${esc(s.name)}</option>`).join("")}</optgroup>`:""}<optgroup label="Other cities">${extra.map(p=>`<option value="p:${esc(p.key)}"${aiState.center==="p:"+p.key?" selected":""}>${esc(p.name)}, ${esc(p.rg)}</option>`).join("")}</optgroup>`;
+  let h=`<div class="card" id="autoBox"></div><div class="card"><h3>Or: suggest local transit for you to pick from</h3><p class="note">Claude suggests real routes and stops around a city. You see them on the map first and add the ones you like.</p>
+    <label class="fld"><span>Around</span><select id="aiC">${opt}</select></label>
+    <div class="fld"><span>Add</span><div class="row">${Object.entries(AIK).map(([k,n])=>`<label class="chk"><input type="checkbox" data-ak="${k}"${aiState.kinds[k]?" checked":""}> ${typeIcon(TY[k],20)} ${n}</label>`).join("")}</div></div>
+    <label class="fld"><span>How much</span><select id="aiS"><option value="S"${aiState.size==="S"?" selected":""}>A little (1–2 lines)</option><option value="M"${aiState.size==="M"?" selected":""}>Some (3–5 lines)</option><option value="L"${aiState.size==="L"?" selected":""}>A full network (6–10 lines)</option></select></label>
+    <label class="fld"><span>Anything in particular? (optional)</span><input id="aiN" maxlength="300" placeholder="e.g. reach the airport, feed buses into my stations" value="${esc(aiState.notes)}"></label>
+    <div class="row"><button class="btn pri" id="aiGo" type="button"${aiState.busy?" disabled":""}>${aiState.busy?"Thinking…":aiState.props.length?"Suggest again":"Suggest lines"}</button>${aiState.busy?`<button class="btn" id="aiStop" type="button">Stop</button>`:""}</div>
+    ${aiState.busy?`<p class="note" role="status">Claude is planning routes around ${esc(c?c.name:"the city")}. This can take up to a minute.</p>`:""}
+    ${aiState.err?`<p class="note" role="alert" style="color:var(--bad)">${esc(aiState.err)}</p>`:""}</div>`;
+  if(aiState.props.length){h+=`<div class="row" style="justify-content:space-between"><h3>${aiState.props.length} suggested line${aiState.props.length>1?"s":""}</h3><span class="row"><button class="btn sm pri" id="aiAll" type="button">Add all</button><button class="btn sm" id="aiClear" type="button">Clear</button></span></div>
+    <div class="llist">${aiState.props.map((p,i)=>`<div class="card" style="gap:6px"><div class="row"><span class="code" style="--c:${p.color}">${esc(AIK[p.type])}</span><b style="flex:1;min-width:0">${esc(p.name)}</b></div>
+      <p class="note">${esc(p.why||"")}</p><p class="note" style="color:var(--fg)">${p.stops.map(s=>esc(s.name)+(s.existing?" ●":"")).join(" → ")}</p>
+      <div class="row"><button class="btn sm pri" data-aa="${i}" type="button">Add</button><button class="btn sm" data-as="${i}" type="button">Skip</button><span class="note">${p.stops.length} stops · ${fmt(p.mi)} mi</span></div></div>`).join("")}</div>
+      <p class="note">● already in your system, so riders can change there.</p>`}
+  el.innerHTML=h;pAuto();
+  $("aiC").onchange=e=>{aiState.center=e.target.value;const c=aiCenter();if(c)fitTo([[c.x-25,c.y-18],[c.x+25,c.y+18]],0)};
+  el.querySelectorAll("[data-ak]").forEach(b=>b.onchange=()=>{aiState.kinds[b.dataset.ak]=b.checked});
+  $("aiS").onchange=e=>aiState.size=e.target.value;$("aiN").oninput=e=>aiState.notes=e.target.value;
+  $("aiGo").onclick=aiAsk;$("aiStop")?.addEventListener("click",()=>aiState.ctl?.abort());
+  $("aiAll")?.addEventListener("click",()=>{aiApply(aiState.props.slice());});
+  $("aiClear")?.addEventListener("click",()=>{aiState.props=[];render();pAI()});
+  el.querySelectorAll("[data-aa]").forEach(b=>b.onclick=()=>aiApply([aiState.props[+b.dataset.aa]]));
+  el.querySelectorAll("[data-as]").forEach(b=>b.onclick=()=>{aiState.props.splice(+b.dataset.as,1);render();pAI()})}
+function aiPrompt(c){const kinds=Object.keys(AIK).filter(k=>aiState.kinds[k]);
+  const R=kinds.includes("S")||kinds.includes("B")?45:20;/* miles */
+  const near=(s)=>miles(c,s)<=R;
+  const sts=Object.entries(sys.stations).filter(([,s])=>near(s));const alias={};sts.forEach(([id],i)=>alias["S"+(i+1)]=id);
+  const used=new Set(sts.map(([,s])=>s.place));const pl=PLACES.filter(p=>!used.has(p.key)&&near(p)).slice(0,140);const palias={};pl.forEach((p,i)=>palias["P"+(i+1)]=p);
+  const lns=sys.lines.filter(l=>l.stops.some(id=>sts.some(([sid])=>sid===id)));
+  const n={S:"1 or 2",M:"3 to 5",L:"6 to 10"}[aiState.size];
+  const prompt=`You are helping someone design a fictional but realistic rail and transit system for North America. Plan LOCAL transit around ${c.name}${c.rg?", "+c.rg:""} (center ${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}, population ${fmt(c.pop||0)}).
+
+Suggest ${n} new lines in total, using only these kinds: ${kinds.map(k=>`${k} = ${AIK[k]}`).join("; ")}.
+Guidelines:
+- U (Metro): mostly underground through the dense core, 6 to 16 stops about 0.6 to 1.5 miles apart, through real neighborhoods, downtown, universities, stadiums, airports.
+- S (S-Bahn): suburban rail on or near existing railroad corridors, 5 to 14 stops 2 to 6 miles apart, through downtown and out to suburbs.
+- T (Tram): street running, 6 to 16 stops 0.3 to 0.8 miles apart, along major streets near the core.
+- B (Bus): links towns and neighborhoods that rail doesn't reach to the nearest stations, 3 to 10 stops.
+- Lines should meet at shared transfer stations (use the exact same reference for a shared stop), and connect to the existing stations listed below where it makes sense.
+- Do not duplicate the existing lines.${aiState.notes.trim()?`\n- The person asks: "${aiState.notes.trim().replace(/"/g,"'")}"`:""}
+
+Existing stations near ${c.name} (reference them by id):
+${sts.map(([id,s],i)=>`S${i+1}: ${s.name} (${s.lat.toFixed(3)}, ${s.lon.toFixed(3)})`).join("\n")||"(none)"}
+
+Existing lines here:
+${lns.map(l=>`${l.code} ${TY[l.type].name}: ${l.stops.map(id=>ST(id).name).join(" - ")}`).join("\n")||"(none)"}
+
+Towns and cities nearby (reference them by id):
+${pl.map((p,i)=>`P${i+1}: ${p.name}, ${p.rg} (${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}) pop ${fmt(p.pop)}`).join("\n")||"(none)"}
+
+Each stop is one of: an existing station id like "S3"; a town id like "P12"; or a new stop inside the city as an object {"name": "Real neighborhood or landmark name", "lat": 00.0000, "lon": -00.0000} with accurate coordinates. Use new stops for neighborhoods and landmarks within the city, and town ids for suburbs. List stops in order along the route.
+
+Reply with only JSON in this shape:
+{"lines":[{"type":"U","name":"Short line name","why":"One sentence on what this line does for riders.","stops":["S1",{"name":"Midtown","lat":0,"lon":0},"P4"]}]}`;
+  return {prompt,alias,palias,R}}
+async function aiAsk(){const c=aiCenter();if(!c){aiState.err="Pick a city first.";pAI();return}
+  if(!Object.values(aiState.kinds).some(Boolean)){aiState.err="Pick at least one kind of service.";pAI();return}
+  if(c.rg==="AK"||c.rg==="HI"){aiState.err="Claude can only plan local transit in the lower 48, Canada and Mexico for now.";pAI();return}
+  const {prompt,alias,palias,R}=aiPrompt(c);aiState.busy=true;aiState.err="";aiState.ctl=new AbortController();pAI();
+  fitTo([[c.x-R/5,c.y-R/7],[c.x+R/5,c.y+R/7]],0);
+  try{const out=await SAMPLE.json(prompt,{signal:aiState.ctl.signal,modelTier:"default",cache:false});
+    aiState.props=aiParse(out,c,alias,palias,R);if(!aiState.props.length)aiState.err="Claude's suggestions didn't fit on the map. Try again, maybe with fewer lines."}
+  catch(e){const code=e&&e.code;
+    aiState.err=code==="cancelled"?"":code==="not_granted"||code==="sampling_disabled"||code==="capability_disabled"||code==="not_declared"||code==="capability_removed"?"Claude isn't allowed for this page. You can turn it on from the page's Permissions menu.":code==="rate_limited"?(e.reason==="usage_limit"?"You've reached your Claude usage limit. Try again later.":"Too many requests at once. Wait a moment, then try again."):code==="session_expired"?"Sign in to claude.ai again, then try again.":code==="invalid_json"||code==="empty_completion"?"Claude's answer couldn't be read. Try again, or ask for fewer lines.":code==="refused"?"Claude couldn't help with that request. Try different wording.":"Something went wrong reaching Claude. Try again."}
+  aiState.busy=false;aiState.ctl=null;render();pAI();
+  if(aiState.props.length){const pts=aiState.props.flatMap(p=>p.stops.map(s=>[s.x,s.y]));fitTo(pts,40)}}
+function aiParse(out,c,alias,palias,R){const lines=Array.isArray(out)?out:out&&Array.isArray(out.lines)?out.lines:[];const res=[];const newStops=[];
+  const usedCols=new Set(sys.lines.map(l=>l.color));
+  for(const L of lines.slice(0,12)){const type=String(L&&L.type||"").toUpperCase();if(!AIK[type]||!aiState.kinds[type]||!Array.isArray(L.stops))continue;
+    const stops=[];
+    for(const s of L.stops.slice(0,30)){let st=null;
+      if(typeof s==="string"&&alias[s]){const id=alias[s],v=ST(id);st={existing:id,name:v.name,x:v.x,y:v.y,lat:v.lat,lon:v.lon,pop:v.pop}}
+      else if(typeof s==="string"&&palias[s]){const p=palias[s];st={place:p,name:p.name,x:p.x,y:p.y,lat:p.lat,lon:p.lon,pop:p.pop}}
+      else if(s&&typeof s==="object"&&isFinite(+s.lat)&&isFinite(+s.lon)&&typeof s.name==="string"){const lat=+s.lat,lon=+s.lon;
+        if(miles(c,{lat,lon})>R+5)continue;const [x,y]=projLL(lon,lat);const nm=s.name.trim().slice(0,50)||"Stop";
+        let m=newStops.find(o=>o.name.toLowerCase()===nm.toLowerCase()&&miles(o,{lat,lon})<1.2)||Object.entries(sys.stations).map(([id,v])=>({id,v})).find(o=>miles(o.v,{lat,lon})<.25);
+        if(m&&m.id){st={existing:m.id,name:m.v.name,x:m.v.x,y:m.v.y,lat:m.v.lat,lon:m.v.lon,pop:m.v.pop}}
+        else if(m)st=m;else{st={fresh:uid(),name:nm,x:+x.toFixed(2),y:+y.toFixed(2),lat:+lat.toFixed(5),lon:+lon.toFixed(5),pop:0};newStops.push(st)}}
+      if(st&&(!stops.length||stops[stops.length-1].name!==st.name))stops.push(st)}
+    if(stops.length<2)continue;let mi=0;for(let i=1;i<stops.length;i++)mi+=miles(stops[i-1],stops[i]);
+    const col=[TY[type].col,...PAL].find(c=>!usedCols.has(c))||TY[type].col;usedCols.add(col);
+    res.push({type,name:String(L.name||AIK[type]).slice(0,60),why:String(L.why||"").slice(0,240),stops,color:col,mi:mi*1.15})}
+  return res}
+function aiApply(list){if(!list.length)return;snapshot();const added=[];
+  for(const p of list){const ids=p.stops.map(s=>{if(s.existing&&ST(s.existing))return s.existing;
+      if(s.place){const dup=Object.entries(sys.stations).find(([,v])=>v.place===s.place.key);if(dup)return dup[0];const id=uid();sys.stations[id]={name:s.place.name,x:s.place.x,y:s.place.y,lat:s.place.lat,lon:s.place.lon,pop:s.place.pop,place:s.place.key,rg:s.place.rg};s.existing=id;return id}
+      if(s.fresh){if(s.made&&ST(s.made))return s.made;const id=uid();sys.stations[id]={name:s.name,x:s.x,y:s.y,lat:s.lat,lon:s.lon,pop:s.pop||0};s.made=id;return id}return null}).filter(Boolean);
+    const clean=ids.filter((id,i)=>id!==ids[i-1]);if(clean.length<2)continue;
+    const l={id:uid(),type:p.type,code:nextCode(p.type),name:p.name,color:p.color,hd:TY[p.type].hd,stops:clean};sys.lines.push(l);added.push(l.code)}
+  aiState.props=aiState.props.filter(p=>!list.includes(p));changed();pAI();toast(added.length?`Added ${added.join(", ")}`:"Nothing to add")}
+function aiPreview(u){if(!aiState.props.length||pane!=="ai")return "";let s="";
+  for(const p of aiState.props){const d="M"+p.stops.map(q=>q.x.toFixed(2)+" "+q.y.toFixed(2)).join("L");
+    s+=`<path d="${d}" fill="none" stroke="var(--land)" stroke-width="${6*u}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${p.color}" stroke-width="${3.4*u}" stroke-dasharray="${5*u} ${3.5*u}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    for(const q of p.stops)s+=`<circle cx="${q.x}" cy="${q.y}" r="${3.2*u}" fill="var(--land)" stroke="${p.color}" stroke-width="${1.8*u}"/>`}
+  const lab=new Map();aiState.props.forEach(p=>p.stops.forEach(q=>{if(!q.existing)lab.set(q.name+q.x,q)}));
+  if(view.w<60)lab.forEach(q=>{s+=`<text class="pll" x="${q.x+4*u}" y="${q.y+3.5*u}" font-size="${10*u}" stroke-width="${3*u}" style="fill:var(--fg)">${esc(q.name)}</text>`});
+  return s}
+
+/* ---------------- Autopilot: Claude builds on its own, adding lines straight onto the map ---------------- */
+let SAMPLE_TOOLS=false;
+let auto={scope:"all",center:"",radius:150,size:"M",brief:"",fresh:false,kinds:{HS:true,IC:true,IR:true,RE:true,S:true,U:true,T:false,NT:true,F:true,B:true},busy:false,ctl:null,log:[],text:"",err:"",added:[],undo:null};
+const AUTO_N={S:6,M:12,L:24};
+function autoScopePlaces(){if(auto.scope==="all")return PLACES.map((p,i)=>[p,i]).filter(([p])=>p.pop>=180000&&p.rg!=="AK"&&p.rg!=="HI").slice(0,260);
+  const c=autoCenter();if(!c)return [];return PLACES.map((p,i)=>[p,i]).filter(([p])=>miles(c,p)<=auto.radius).slice(0,220)}
+function autoCenter(){const v=auto.center;if(v.startsWith("p:")){const p=PLACES.find(q=>q.key===v.slice(2));if(p)return p}const p=PLACES.find(q=>q.rg!=="AK"&&q.rg!=="HI");auto.center="p:"+p.key;return p}
+function inMapFrame(x,y){return x>-70&&x<1080&&y>-90&&y<700&&!inInset(x,y)}
+/* resolve one stop reference from Claude: "S12" (existing station), "P345" (a real town), or {name,lat,lon} */
+function autoStop(s,ctx){if(typeof s==="string"){const t=s.trim();
+    if(/^S\d+$/.test(t)&&ctx.salias[t]&&ST(ctx.salias[t]))return ctx.salias[t];
+    if(/^P\d+$/.test(t)){const p=PLACES[+t.slice(1)];if(!p)throw new Error(`unknown town id ${t}`);
+      const dup=Object.entries(sys.stations).find(([,v])=>v.place===p.key);if(dup)return dup[0];const id=uid();sys.stations[id]={name:p.name,x:p.x,y:p.y,lat:p.lat,lon:p.lon,pop:p.pop,place:p.key,rg:p.rg};return id}
+    throw new Error(`unknown stop id "${t}"`)}
+  if(s&&typeof s==="object"&&isFinite(+s.lat)&&isFinite(+s.lon)){const lat=+s.lat,lon=+s.lon,nm=String(s.name||"Stop").trim().slice(0,50)||"Stop";const [x,y]=projLL(lon,lat);
+    if(!inMapFrame(x,y))throw new Error(`${nm} (${lat}, ${lon}) is off the map`);
+    const near=Object.entries(sys.stations).find(([,v])=>miles(v,{lat,lon})<(v.name.toLowerCase()===nm.toLowerCase()?1.2:.2));if(near)return near[0];
+    const id=uid();sys.stations[id]={name:nm,x:+x.toFixed(2),y:+y.toFixed(2),lat:+lat.toFixed(5),lon:+lon.toFixed(5),pop:0};return id}
+  throw new Error("each stop must be an id string or {name, lat, lon}")}
+function autoLog(t){auto.log.push(t);if(auto.log.length>200)auto.log.shift();if(pane==="ai")pAuto()}
+function autoTools(ctx){const kinds=Object.keys(auto.kinds).filter(k=>auto.kinds[k]),cap=AUTO_N[auto.size];
+  return [
+  {name:"find_places",description:"Real towns near a point, largest first: returns up to 60 {id, name, region, lat, lon, pop, station} where station is the existing station id if one is already there. Use it to find suburbs and smaller towns that are not in the list you were given.",
+   inputSchema:{type:"object",properties:{lat:{type:"number"},lon:{type:"number"},radius_mi:{type:"number",description:"5 to 120"},min_pop:{type:"number"}},required:["lat","lon"]},
+   execute(inp){const lat=+inp.lat,lon=+inp.lon,r=Math.max(5,Math.min(120,+inp.radius_mi||40)),mp=+inp.min_pop||0;if(!isFinite(lat)||!isFinite(lon))throw new Error("lat and lon are required");
+     const inv={};Object.entries(ctx.salias).forEach(([a,id])=>inv[id]=a);
+     const out=[];PLACES.forEach((p,i)=>{if(out.length<60&&p.pop>=mp&&miles({lat,lon},p)<=r){const st=Object.entries(sys.stations).find(([,v])=>v.place===p.key);out.push({id:"P"+i,name:p.name,region:p.rg,lat:+p.lat.toFixed(3),lon:+p.lon.toFixed(3),pop:p.pop,station:st?(inv[st[0]]||null):null})}});
+     autoLog(`Looked up towns near ${lat.toFixed(2)}, ${lon.toFixed(2)}`);return out}},
+  {name:"add_lines",description:`Build lines on the map right away. Each line: {type, name, stops, trains_every_min?}. type is one of ${kinds.join(", ")}. stops is an ordered list of at least 2 stops; each stop is an existing station id ("S12"), a town id ("P345"), or a new in-city stop {"name","lat","lon"}. Returns, per line, its new code and miles or an error to fix. You may add at most ${cap} lines in total this session.`,
+   inputSchema:{type:"object",properties:{lines:{type:"array",items:{type:"object",properties:{type:{type:"string"},name:{type:"string"},stops:{type:"array"},trains_every_min:{type:"number"}},required:["type","name","stops"]}}},required:["lines"]},
+   execute(inp,c2){if(c2&&c2.signal&&c2.signal.aborted)throw new Error("stopped");const arr=Array.isArray(inp.lines)?inp.lines:[];const res=[];
+     for(const L of arr.slice(0,30)){const name=String(L&&L.name||"").slice(0,60);
+       try{if(auto.added.length>=cap)throw new Error(`limit of ${cap} lines reached; stop adding and write your summary`);
+         const type=String(L.type||"").toUpperCase();if(!TY[type]||!auto.kinds[type])throw new Error(`type must be one of ${kinds.join(", ")}`);
+         if(!Array.isArray(L.stops)||L.stops.length<2)throw new Error("needs at least 2 stops");
+         const before=JSON.stringify(sys.stations);let ids;try{ids=L.stops.slice(0,40).map(s=>autoStop(s,ctx))}catch(e){sys.stations=JSON.parse(before);throw e}
+         ids=ids.filter((id,i)=>id!==ids[i-1]);if(ids.length<2){sys.stations=JSON.parse(before);throw new Error("needs at least 2 different stops")}
+         {const MAXGAP={HS:450,IC:300,IR:160,RE:100,S:35,U:6,T:3,NT:900,F:250,B:90};for(let i=1;i<ids.length;i++){const g=miles(ST(ids[i-1]),ST(ids[i]));if(g>MAXGAP[type]){const msg=`${ST(ids[i-1]).name} to ${ST(ids[i]).name} is ${Math.round(g)} mi, too far apart for ${TY[type].name} (max ${MAXGAP[type]} mi between stops). Check the town id or coordinates`;sys.stations=JSON.parse(before);throw new Error(msg)}}}
+         let hd=Math.round(+L.trains_every_min||TY[type].hd);hd=HDS.reduce((b,v)=>Math.abs(v-hd)<Math.abs(b-hd)?v:b,HDS[0]);
+         const usedCols=new Set(sys.lines.map(l=>l.color)),color=[TY[type].col,...PAL].find(c=>!usedCols.has(c))||TY[type].col;
+         const l={id:uid(),type,code:nextCode(type),name:name||`${ST(ids[0]).name}–${ST(ids[ids.length-1]).name}`,color,hd,stops:ids};sys.lines.push(l);auto.added.push(l.id);
+         Object.entries(sys.stations).forEach(([id])=>{if(!Object.values(ctx.salias).includes(id)){ctx.salias["S"+(++ctx.sn)]=id}});
+         const s=lineStats(l);res.push({name,code:l.code,miles:Math.round(s.mi),minutes:Math.round(s.min)});autoLog(`Added ${l.code} ${l.name} · ${fmt(s.mi)} mi`)}
+       catch(e){res.push({name,error:String(e.message||e)});autoLog(`Couldn't add ${name||"a line"}: ${e.message||e}`)}}
+     sys.updated=Date.now();scheduleSave();render();
+     const inv={};Object.entries(ctx.salias).forEach(([a,id])=>inv[id]=a);
+     return {results:res,lines_added_so_far:auto.added.length,limit:cap,station_ids:Object.fromEntries(sys.lines.filter(l=>auto.added.includes(l.id)).flatMap(l=>l.stops).map(id=>[inv[id],ST(id).name]))}}}]}
+function autoPrompt(ctx){const kinds=Object.keys(auto.kinds).filter(k=>auto.kinds[k]),cap=AUTO_N[auto.size];const c=auto.scope==="all"?null:autoCenter();
+  const places=autoScopePlaces();const sts=Object.entries(sys.stations);sts.forEach(([id],i)=>ctx.salias["S"+(i+1)]=id);ctx.sn=sts.length;
+  const KD={HS:"High-speed rail, 180-220 mph on new track, big cities 60-400 mi apart, few stops",IC:"InterCity, 80-110 mph, links cities and big towns",IR:"InterRegio, semi-fast, medium towns",RE:"Regional, stops at most towns along a corridor",S:"S-Bahn suburban rail through downtown to suburbs, stops 2-6 mi apart",U:"Metro, underground in a dense core, stops 0.6-1.5 mi apart, new in-city stops with real neighborhood names",T:"Tram, street running, stops 0.3-0.8 mi apart",NT:"Night train with sleepers, overnight trips of 500-1200 mi",F:"Ferry across lakes, bays or straits",B:"Bus linking towns rail doesn't reach to stations"};
+  const st=sts.slice(0,500);
+  return `You are designing a fictional but realistic passenger rail and transit network on a map of North America (the lower 48 United States, Canada and Mexico), working on your own with the tools provided. The person has handed you the pen.
+
+${auto.brief.trim()?`Their brief: "${auto.brief.trim().replace(/"/g,"'")}"`:"They gave no brief: use your own judgment to build the most useful, realistic network you can."}
+Area: ${c?`within ${auto.radius} miles of ${c.name}, ${c.rg} (${c.lat.toFixed(3)}, ${c.lon.toFixed(3)})`:"anywhere on the map"}.
+Kinds of service you may use: ${kinds.map(k=>`${k} = ${KD[k]}`).join("; ")}.
+Build up to ${cap} lines in total. ${sys.lines.length?"Extend and complement the existing network below: connect to its stations, fill gaps, don't duplicate lines.":"The map is empty, so you are starting from scratch."}
+
+How to work: plan the whole network first, then call add_lines with many lines at once (one or two calls; you only get a few tool rounds). Follow real geography and real rail corridors, connect lines at shared stations so people can change trains, and give lines short real-sounding names. If some lines come back with errors, fix them in one more add_lines call. Then finish with a short summary for the person (3-5 sentences, plain text, no lists) of what you built and why.
+
+Stop references: an existing station id "S12", a town id "P345" from the list below or from find_places, or a new in-city stop {"name","lat","lon"} with accurate coordinates (for metro, tram and neighborhood stops).
+
+Existing lines (${sys.lines.length}):
+${sys.lines.slice(0,150).map(l=>`${l.code} ${TY[l.type].name}: ${l.stops.map(id=>ST(id).name).join(" - ")}`).join("\n")||"(none)"}
+
+Existing stations (HS marks a high-speed station):
+${st.map(([id,s],i)=>`S${i+1}: ${s.name}${s.rg?", "+s.rg:""} (${s.lat.toFixed(3)}, ${s.lon.toFixed(3)})${sys.lines.some(l=>l.type==="HS"&&l.stops.includes(id))?" HS":""}`).join("\n")||"(none)"}
+
+Towns and cities${c?" in the area":", largest first"} (more via find_places):
+${places.map(([p,i])=>`P${i}: ${p.name}, ${p.rg} (${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}) pop ${fmt(p.pop)}`).join("\n")}`}
+function hsStations(){const ids=new Set();sys.lines.filter(l=>l.type==="HS").forEach(l=>l.stops.forEach(s=>ids.add(s)));return [...ids].map(id=>ST(id)).filter(Boolean)}
+function fillAroundHS(){const hs=hsStations();if(!SAMPLE||!SAMPLE_TOOLS){toast("Asking Claude isn't available in this view.");return}
+  if(!hs.length){toast("Draw a high-speed line first, then Claude can build around it.");setTool("line");curType="HS";renderPanel();return}
+  const big=hs.slice().sort((a,b)=>(b.pop||0)-(a.pop||0));
+  auto.scope="all";auto.fresh=false;auto.size=hs.length>12?"L":hs.length>4?"M":"S";
+  auto.kinds={HS:false,IC:true,IR:true,RE:true,S:true,U:true,T:true,NT:false,F:true,B:true};
+  auto.brief=`Build the supporting network around the high-speed lines I drew, so every high-speed station is well fed. In the biggest cities (${big.slice(0,5).map(s=>s.name).join(", ")}) add metro or S-Bahn lines through the high-speed station. Add InterCity, InterRegio or regional lines that bring nearby cities and towns to the high-speed stations, and buses for smaller towns rail doesn't reach. Every new line should touch at least one high-speed station or another new line. Don't add high-speed lines.`;
+  showPane("ai");autoRun()}
+async function autoRun(){if(auto.busy)return;if(!Object.values(auto.kinds).some(Boolean)){auto.err="Pick at least one kind of service.";pAuto();return}
+  if(drawing)cancelLine();
+  if(auto.fresh){newSystem();sys.name=auto.brief.trim()?auto.brief.trim().slice(0,60):"Claude's system";$("sysName").value=sys.name}
+  snapshot();auto.undo=past.length;auto.busy=true;auto.err="";auto.log=[];auto.text="";auto.added=[];auto.ctl=new AbortController();
+  const ctx={salias:{},sn:0};const prompt=autoPrompt(ctx);autoLog("Claude is planning the network…");
+  if(auto.scope!=="all"){const c=autoCenter(),r=auto.radius/5.5;fitTo([[c.x-r,c.y-r*.7],[c.x+r,c.y+r*.7]],0)}else{view={x:-60,y:-60,w:1120,h:760};applyView()}
+  try{const r=await SAMPLE(prompt,{signal:auto.ctl.signal,modelTier:"default",tools:autoTools(ctx),onText:({text})=>{auto.text=text;if(pane==="ai")pAuto()}});
+    auto.text=r.text;if(r.truncated)auto.err="Claude ran out of room before finishing. Press Keep building to continue."}
+  catch(e){const code=e&&e.code;if(e&&e.text)auto.text=e.text;
+    auto.err=code==="cancelled"?"Stopped. The lines Claude already added are still on the map.":code==="tools_unavailable"?"Building on its own isn't available in this view.":code==="not_granted"||code==="sampling_disabled"||code==="capability_disabled"||code==="not_declared"||code==="capability_removed"?"Claude isn't allowed for this page. You can turn it on from the page's Permissions menu.":code==="rate_limited"?(e.reason==="usage_limit"?"You've reached your Claude usage limit. Try again later.":"Too many requests at once. Wait a moment, then try again."):code==="session_expired"?"Sign in to claude.ai again, then try again.":code==="refused"?"Claude couldn't help with that brief. Try different wording.":code==="prompt_too_large"?"Your system is too big to send all at once. Try building in a smaller area.":"Something went wrong reaching Claude. The lines already added are kept; try Keep building."}
+  auto.busy=false;auto.ctl=null;if(!auto.added.length&&past.length===auto.undo)past.pop();
+  autoLog(auto.added.length?`Done: ${auto.added.length} line${auto.added.length>1?"s":""} added.`:"No lines were added.");
+  changed();const pts=auto.added.map(id=>sys.lines.find(l=>l.id===id)).filter(Boolean).flatMap(l=>l.stops.map(s=>[ST(s).x,ST(s).y]));if(pts.length)fitTo(pts,40);pAuto()}
+function pAuto(){const el=$("autoBox");if(!el)return;
+  if(!SAMPLE_TOOLS){el.innerHTML=`<h3>Let Claude build on its own</h3><p class="note">Building on its own isn't available in this view.</p>`;return}
+  const ks=Object.keys(TY);
+  if(auto.busy||auto.log.length){el.innerHTML=`<h3>Claude is building${auto.busy?"…":""}</h3>
+    <ol class="alog" aria-live="polite">${auto.log.slice(-14).map(t=>`<li>${esc(t)}</li>`).join("")}</ol>
+    ${auto.text&&!auto.busy?`<p style="margin:0;white-space:pre-wrap">${esc(auto.text.split(/\n\s*\n/).filter(s=>s.trim()).slice(-1)[0]||"")}</p>`:""}
+    ${auto.err?`<p class="note" role="alert" style="color:var(--bad)">${esc(auto.err)}</p>`:""}
+    <div class="row">${auto.busy?`<button class="btn" id="auStop" type="button">Stop</button>`:`<button class="btn pri" id="auMore" type="button">Keep building</button>${auto.added.length?`<button class="btn" id="auUndo" type="button">Undo this build</button>`:""}<button class="btn" id="auNew" type="button">New brief</button>`}</div>`;
+    $("auStop")?.addEventListener("click",()=>auto.ctl?.abort());$("auMore")?.addEventListener("click",()=>{auto.fresh=false;autoRun()});
+    $("auNew")?.addEventListener("click",()=>{auto.log=[];auto.text="";auto.err="";pAuto()});
+    $("auUndo")?.addEventListener("click",()=>{while(past.length>=auto.undo&&past.length)undo();auto.added=[];auto.log=[];auto.text="";pAuto();toast("Build undone")});return}
+  const big=PLACES.filter(p=>p.pop>=150000&&p.rg!=="AK"&&p.rg!=="HI").slice(0,300);autoCenter();
+  el.innerHTML=`<h3>Let Claude build on its own</h3><p class="note">Hand Claude the pen. It plans a network and draws the lines straight onto the map while you watch. One undo takes it all back.</p>
+    <label class="fld"><span>Brief (optional)</span><input id="auB" maxlength="300" placeholder="e.g. a high-speed network for the Northeast, or leave blank" value="${esc(auto.brief)}"></label>
+    <div class="row"><label class="fld"><span>Where</span><select id="auS"><option value="all"${auto.scope==="all"?" selected":""}>Anywhere</option><option value="area"${auto.scope==="area"?" selected":""}>Around a city</option></select></label>
+      <label class="fld"><span>How big</span><select id="auZ"><option value="S"${auto.size==="S"?" selected":""}>Small (up to 6 lines)</option><option value="M"${auto.size==="M"?" selected":""}>Medium (up to 12)</option><option value="L"${auto.size==="L"?" selected":""}>Large (up to 24)</option></select></label></div>
+    ${auto.scope==="area"?`<div class="row"><label class="fld"><span>City</span><select id="auC">${big.map(p=>`<option value="p:${esc(p.key)}"${auto.center==="p:"+p.key?" selected":""}>${esc(p.name)}, ${esc(p.rg)}</option>`).join("")}</select></label>
+      <label class="fld" style="flex:0 1 120px"><span>Radius</span><select id="auR">${[25,60,150,300].map(r=>`<option value="${r}"${auto.radius===r?" selected":""}>${r} mi</option>`).join("")}</select></label></div>`:""}
+    <div class="fld"><span>Kinds of service</span><div class="row">${ks.map(k=>`<label class="chk"><input type="checkbox" data-auk="${k}"${auto.kinds[k]?" checked":""}> ${typeIcon(TY[k],18)} ${esc(TY[k].name)}</label>`).join("")}</div></div>
+    <label class="chk" style="justify-self:start"><input type="checkbox" id="auF"${auto.fresh?" checked":""}> Start a new system instead of adding to this one</label>
+    ${auto.err?`<p class="note" role="alert" style="color:var(--bad)">${esc(auto.err)}</p>`:""}
+    <div class="row"><button class="btn pri" id="auGo" type="button">Let Claude build</button></div>
+    <p class="note">Takes about one to three minutes and uses your Claude usage.</p>`;
+  $("auB").oninput=e=>auto.brief=e.target.value;$("auS").onchange=e=>{auto.scope=e.target.value;pAuto()};$("auZ").onchange=e=>auto.size=e.target.value;
+  $("auC")?.addEventListener("change",e=>{auto.center=e.target.value;const c=autoCenter();fitTo([[c.x-25,c.y-18],[c.x+25,c.y+18]],0)});$("auR")?.addEventListener("change",e=>auto.radius=+e.target.value);
+  el.querySelectorAll("[data-auk]").forEach(b=>b.onchange=()=>auto.kinds[b.dataset.auk]=b.checked);$("auF").onchange=e=>auto.fresh=e.target.checked;$("auGo").onclick=autoRun}
+
+/* ---------------- Feedback as you build: instant checks + a quick note from Claude ---------------- */
+let FB={on:true,ai:true,line:null,notes:[],aiText:null,aiNotes:[],busy:false,queued:null,hidden:false,err:""};
+try{const v=JSON.parse(localStorage.getItem("rb-fb")||"null");if(v){FB.on=v.on!==false;FB.ai=v.ai!==false}}catch(e){}
+function fbSavePref(){try{localStorage.setItem("rb-fb",JSON.stringify({on:FB.on,ai:FB.ai}))}catch(e){}}
+const SPACING={HS:[25,250],IC:[10,90],IR:[6,45],RE:[3,25],S:[1.2,7],U:[.4,1.8],T:[.2,1],NT:[60,600],F:[2,200],B:[1,40]};
+function distPtSeg(px,py,ax,ay,bx,by){const vx=bx-ax,vy=by-ay,L=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1,((px-ax)*vx+(py-ay)*vy)/L));return Math.hypot(ax+t*vx-px,ay+t*vy-py)}
+function lineChecks(l){if(sys.game&&l.type==="HS"){const r=gRiders(),rr=r.byLine[l.id]||0,c=gCost([l]).total;const o0=[{k:rr/Math.max(.1,c)>=250000?"good":"tip",t:`${l.code} carries about ${fmtR(rr)} riders a year for $${c.toFixed(1)}B (${fmtR(rr/Math.max(.1,c))} per $B).`}];return o0.concat(lineChecks0(l)).slice(0,4)}return lineChecks0(l)}
+function lineChecks0(l){const out=[],t=TY[l.type],s=lineStats(l),n=l.stops.length,[lo,hi]=SPACING[l.type];
+  const gaps=l.stops.slice(1).map((b,i)=>({a:l.stops[i],b,m:segMiles(l.stops[i],b,l.type)}));
+  const others=sys.lines.filter(x=>x!==l),xfer=l.stops.filter(id=>others.some(o=>o.stops.includes(id)));
+  if(others.length&&!xfer.length)out.push({k:"warn",t:`${l.code} doesn't touch any other line, so riders can't change trains onto it.`});
+  else if(xfer.length)out.push({k:"good",t:`Connects to the rest of your network at ${xfer.slice(0,3).map(id=>ST(id).name).join(", ")}${xfer.length>3?` and ${xfer.length-3} more`:""}.`});
+  const long=gaps.filter(g=>g.m>hi).sort((a,b)=>b.m-a.m)[0];if(long)out.push({k:"tip",t:`${fmt(long.m)} mi between ${ST(long.a).name} and ${ST(long.b).name} is a long gap for ${t.name}. An extra stop could help.`});
+  const short=gaps.filter(g=>g.m<lo).sort((a,b)=>a.m-b.m)[0];if(short&&l.type!=="F")out.push({k:"tip",t:`${ST(short.a).name} and ${ST(short.b).name} are only ${short.m<1?short.m.toFixed(1):fmt(short.m)} mi apart, which is close for ${t.name}. ${l.type==="HS"||l.type==="IC"?"An express service could skip one.":"Consider merging them."}`});
+  /* big towns the line passes but doesn't stop at */
+  const pts=[];for(let i=1;i<n;i++)pts.push(...segGeo(l.stops[i-1],l.stops[i],l.type));const on=new Set(l.stops.map(id=>ST(id).place));
+  const reach=l.type==="U"||l.type==="T"?.4:l.type==="S"?1.2:2.2,minPop=l.type==="HS"?250000:l.type==="IC"||l.type==="NT"?90000:l.type==="U"||l.type==="T"?1e12:40000;
+  const missed=PLACES.filter(p=>p.pop>=minPop&&!on.has(p.key)&&!l.stops.some(id=>miles(ST(id),p)<4)&&pts.some((q,i)=>i&&distPtSeg(p.x,p.y,pts[i-1][0],pts[i-1][1],q[0],q[1])<reach)).slice(0,2);
+  if(missed.length)out.push({k:"tip",t:`Runs right past ${missed.map(p=>`${p.name} (${p.pop>=1e6?(p.pop/1e6).toFixed(1)+"M":Math.round(p.pop/1000)+"k"})`).join(" and ")} without stopping.`});
+  const avg=s.min?s.mi/(s.min/60):0;
+  if(l.type==="HS"&&n>2&&s.mi/(n-1)<40)out.push({k:"tip",t:`With a stop every ${Math.round(s.mi/(n-1))} mi, high-speed trains average only ${Math.round(avg)} mph. Add an Express service on the Lines tab.`});
+  if(l.type==="U"&&s.mi>30)out.push({k:"warn",t:`At ${fmt(s.mi)} mi this is very long for a metro, and tunnels at about $300M/mi add up fast. S-Bahn may suit the outer part.`});
+  if(l.type==="HS"&&s.mi<60)out.push({k:"tip",t:`At ${fmt(s.mi)} mi, high-speed trains barely reach full speed. InterCity would do nearly as well for far less.`});
+  if(l.type==="NT"&&s.min<6*60)out.push({k:"tip",t:`The trip takes only ${hm(s.min)}, too short to sleep. Night trains work best at 8 to 14 hours.`});
+  const pop=l.stops.reduce((a,id)=>a+(ST(id).pop||0),0);
+  if(!out.some(o=>o.k!=="good"))out.push({k:"good",t:`${hm(s.min)} end to end at about ${Math.round(avg)} mph, serving ${pop>=1e6?(pop/1e6).toFixed(1)+"M":fmt(pop)} people. Looks solid.`});
+  return out.slice(0,4)}
+function fbOnLine(l,quiet){if(!FB.on||!l)return;FB.line=l.id;FB.notes=lineChecks(l);FB.aiText=null;FB.aiNotes=[];FB.err="";FB.hidden=false;renderFB();
+  if(FB.ai&&SAMPLE&&!quiet){if(FB.busy){FB.queued=l.id;return}fbAsk(l)}}
+async function fbAsk(l){FB.busy=true;renderFB();const s=lineStats(l),t=TY[l.type];
+  const net=sys.lines.filter(x=>x!==l).slice(0,60).map(x=>`${x.code} ${TY[x.type].name}: ${x.stops.map(id=>ST(id).name).join(" - ")}`).join("\n")||"(none yet)";
+  const prompt=`Someone is building a fictional rail and transit system on a map of North America and just ${FB.ext?"extended":"drew"} this line. Give them quick, friendly feedback like an experienced transit planner looking over their shoulder.
+
+The line: ${l.code} ${t.name} "${l.name}", trains ${freq(l.hd)}.
+Stops in order (miles from the previous stop, population): ${l.stops.map((id,i)=>`${ST(id).name}${ST(id).rg?", "+ST(id).rg:""}${i?` (+${Math.round(segMiles(l.stops[i-1],id,l.type))} mi${ST(id).pop?`, pop ${fmt(ST(id).pop)}`:""})`:ST(id).pop?` (pop ${fmt(ST(id).pop)})`:""}`).join("; ")}.
+Total ${Math.round(s.mi)} mi, ${Math.round(s.min)} min end to end, average ${Math.round(s.min?s.mi/(s.min/60):0)} mph.
+
+The rest of their network:
+${net}
+
+Use what you know about the real geography, travel demand and existing transit there. Be specific to these places, not generic. Don't repeat these points, which they already see: ${FB.notes.map(n=>n.t).join(" ")}
+
+Reply with only JSON: {"verdict":"one short sentence overall","notes":[{"kind":"good|tip|warn","text":"one short sentence"}]} with at most 3 notes.`;
+  try{const r=await SAMPLE.json(prompt,{modelTier:"quick"});if(FB.line===l.id){FB.aiText=String(r&&r.verdict||"").slice(0,220);FB.aiNotes=(Array.isArray(r&&r.notes)?r.notes:[]).slice(0,3).map(n=>({k:["good","tip","warn"].includes(n&&n.kind)?n.kind:"tip",t:String(n&&n.text||"").slice(0,240)})).filter(n=>n.t)}}
+  catch(e){const c=e&&e.code;if(["not_granted","sampling_disabled","capability_disabled","not_declared","capability_removed"].includes(c)){FB.ai=false;FB.err="Claude's notes are off because the page isn't allowed to use Claude. You can turn it on from the page's Permissions menu."}
+    else if(c==="rate_limited")FB.err=e.reason==="usage_limit"?"You've reached your Claude usage limit, so only the quick checks show for now.":"Claude is busy. Quick checks only for this line.";
+    else if(c!=="cancelled")FB.err="Claude's note couldn't load this time."}
+  FB.busy=false;renderFB();if(FB.queued){const q=sys.lines.find(x=>x.id===FB.queued);FB.queued=null;if(q&&q.id!==l.id)fbOnLine(q)}}
+const FBI={good:"✓",tip:"→",warn:"!"};
+function renderFB(){const el=$("fb");if(!el)return;const l=sys.lines.find(x=>x.id===FB.line);
+  if(!FB.on||!l||FB.hidden){el.hidden=true;return}el.hidden=false;
+  el.innerHTML=`<div class="fbh"><span class="code" style="--c:${l.color}">${esc(l.code)}</span><b>Feedback</b><button class="x" id="fbX" type="button" aria-label="Close feedback">×</button></div>
+   <ul class="fbl">${FB.notes.map(n=>`<li class="${n.k}"><i aria-hidden="true">${FBI[n.k]}</i><span>${esc(n.t)}</span></li>`).join("")}</ul>
+   ${FB.ai?`<div class="fbai"><div class="fbah">Claude${FB.busy?`<span class="note"> is looking…</span>`:""}</div>${FB.aiText?`<p>${esc(FB.aiText)}</p>`:!FB.busy?`<button class="btn sm" id="fbAsk" type="button">Ask Claude about this line</button>`:""}${FB.aiNotes.length?`<ul class="fbl">${FB.aiNotes.map(n=>`<li class="${n.k}"><i aria-hidden="true">${FBI[n.k]}</i><span>${esc(n.t)}</span></li>`).join("")}</ul>`:""}</div>`:""}
+   ${FB.err?`<p class="note">${esc(FB.err)}</p>`:""}
+   ${l.type==="HS"&&SAMPLE&&SAMPLE_TOOLS&&!sys.game?`<button class="btn sm pri" id="fbFill" type="button">Have Claude build the lines that feed it</button>`:""}
+   <div class="row"><label class="chk sm"><input type="checkbox" id="fbAi"${FB.ai?" checked":""}${SAMPLE?"":" disabled"}> Claude's notes</label><button class="btn sm" id="fbOff" type="button">Turn off feedback</button></div>`;
+  $("fbX").onclick=()=>{FB.hidden=true;renderFB()};$("fbAsk")?.addEventListener("click",()=>fbAsk(l));$("fbFill")?.addEventListener("click",()=>{FB.hidden=true;renderFB();fillAroundHS()});
+  $("fbOff").onclick=()=>{FB.on=false;fbSavePref();renderFB();toast("Feedback off. Turn it back on from the Build tab.")};
+  $("fbAi").onchange=e=>{FB.ai=e.target.checked;fbSavePref();if(FB.ai&&!FB.aiText&&!FB.busy){const l=sys.lines.find(x=>x.id===FB.line);if(l)fbAsk(l)}else renderFB()}}
+
+/* ================= Challenge mode: build high-speed rail on a budget ================= */
+const SCEN=[
+ {id:"tx",name:"Texas Triangle",lat:30.9,lon:-96.6,r:250,budget:40,goals:[10,20,29],blurb:"Dallas, Houston, Austin and San Antonio are all 160 to 270 miles apart. Classic high-speed distances."},
+ {id:"ca",name:"California",lat:35.7,lon:-119.6,r:330,budget:65,goals:[18,38,58],blurb:"Link the Bay Area and Los Angeles through the Central Valley, then see how far the money goes."},
+ {id:"ne",name:"Northeast Corridor",lat:40.9,lon:-74.6,r:330,budget:75,goals:[45,95,145],blurb:"The densest corridor on the continent, but tunnelling under its big cities is expensive."},
+ {id:"mw",name:"Midwest Hub",lat:41.7,lon:-87.4,r:330,budget:55,goals:[9,18,28],blurb:"Chicago at the center, with Detroit, Milwaukee, St. Louis, Indianapolis and more around it."},
+ {id:"pnw",name:"Cascadia",lat:46.6,lon:-122.6,r:260,budget:35,goals:[8,16,24],blurb:"Vancouver, Seattle and Portland in a line. Build long and straight."},
+ {id:"fl",name:"Florida",lat:28.0,lon:-81.6,r:260,budget:30,goals:[6,12,18],blurb:"Miami, Orlando, Tampa and Jacksonville. Flat land keeps building cheap."},
+ {id:"se",name:"Southeast Piedmont",lat:34.4,lon:-82.4,r:300,budget:45,goals:[6,12,18],blurb:"Atlanta, Charlotte, Raleigh and Nashville are growing fast. Pick your spine."},
+ {id:"oq",name:"Ontario–Québec",lat:44.6,lon:-76.6,r:340,budget:45,goals:[10,20,31],blurb:"Toronto, Ottawa, Montréal and Québec City, plus the chance to reach across the border."}];
+const GC={rural:42,urban:110,station:.35,train:.04,access:25};/* $M per mile, $B per station, $B per trainset, minutes */
+let gCache={key:"",r:null},board=[],boardSub=false,boardLoaded=false,boardName={};
+function G(){return sys.game||null}
+function gInRegion(p){const g=G();return !g||miles(g,p)<=g.r}
+function gScenario(id){return SCEN.find(s=>s.id===id)}
+/* the area of a challenge: preset or around any city */
+function startGame(sc){if(drawing)cancelLine();const s=blankSystem();
+  s.name="Challenge: "+sc.name;s.game={sid:sc.id,name:sc.name,lat:sc.lat,lon:sc.lon,r:sc.r,budget:sc.budget,goals:(sc.goals?sc.goals.map(x=>x*1e6):[.15,.3,.45].map(k=>Math.max(2e6,Math.round(gPotential(sc)*k/1e6)*1e6)))};sys=s;
+  dismissedEmpty=true;past=[];future=[];selLine=null;selSt=null;curType="HS";gCache.key="";
+  $("sysName").value=sys.name;showPane("build");setTool("line");gFit();changed();
+  toast(`You have $${sc.budget}B. Tap cities to draw high-speed lines.`)}
+function areaScenario(p){const pop=PLACES.filter(q=>miles(p,q)<=260).reduce((a,q)=>a+q.pop,0);
+  const budget=Math.max(20,Math.min(90,Math.round(pop/1e6*2.2/5)*5||20));
+  return {id:"area_"+p.key.replace(/[^A-Za-z0-9]/g,"_"),name:`${p.name} area`,lat:p.lat,lon:p.lon,r:260,budget,blurb:`Everything within 260 miles of ${p.name}.`}}
+function gFit(){const g=G();if(!g)return;const pts=[];for(let b=0;b<360;b+=30){const q=gDest(g.lat,g.lon,b,g.r);const [x,y]=projLL(q[1],q[0]);pts.push([x,y])}fitTo(pts,10)}
+function gDest(lat,lon,brg,mi){const R=3958.8,d=mi/R,b=brg*Math.PI/180,f1=lat*Math.PI/180,l1=lon*Math.PI/180;
+  const f2=Math.asin(Math.sin(f1)*Math.cos(d)+Math.cos(f1)*Math.sin(d)*Math.cos(b)),l2=l1+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(f1),Math.cos(d)-Math.sin(f1)*Math.sin(f2));
+  return [f2*180/Math.PI,l2*180/Math.PI]}
+function gMaskPath(){const g=G();if(!g)return "";let d="M-3000 -3000H5000V5000H-3000Z M";
+  for(let b=0;b<=360;b+=5){const q=gDest(g.lat,g.lon,b,g.r),[x,y]=projLL(q[1],q[0]);d+=(b?"L":"")+x.toFixed(1)+" "+y.toFixed(1)}return d+"Z"}
+/* ---- cost: track (more expensive near big cities), stations, trains ---- */
+let BIG=null;
+function bigCities(){if(!BIG)BIG=PLACES.filter(p=>p.pop>=450000);return BIG}
+const segCostCache=new Map();
+function gSegCost(a,b){const A=ST(a),B=ST(b),k=[a,b].sort().join("|")+[A.x,A.y,B.x,B.y].join(",");let c=segCostCache.get(k);if(c!=null)return c;
+  const pts=segGeo(a,b,"HS"),mi=segMiles(a,b,"HS");let urban=0,n=0;
+  for(let i=0;i<pts.length;i++){const [lon,lat]=unproj(pts[i][0],pts[i][1]);n++;if(bigCities().some(p=>Math.abs(p.lat-lat)<.3&&miles(p,{lat,lon})<14))urban++}
+  const f=n?urban/n:0;c=mi*((1-f)*GC.rural+f*GC.urban)/1000;segCostCache.set(k,c);return c}
+function gCost(lines){lines=lines||sys.lines;const segs=new Set(),st=new Set();let track=0,trains=0;
+  for(const l of lines){if(l.type!=="HS")continue;l.stops.forEach(s=>st.add(s));
+    for(let i=1;i<l.stops.length;i++){const k=[l.stops[i-1],l.stops[i]].sort().join("|");if(segs.has(k))continue;segs.add(k);track+=gSegCost(l.stops[i-1],l.stops[i])}
+    trains+=lineStats(l).fleet}
+  return {track,stations:st.size*GC.station,trains:trains*GC.train,total:track+st.size*GC.station+trains*GC.train,nst:st.size,nfleet:trains}}
+/* ---- ridership: trips between every pair of stations, competing with driving and flying ---- */
+function gRiders(){const key=sys.updated+"|"+sys.lines.length+"|"+Object.keys(sys.stations).length;if(gCache.key===key)return gCache.r;
+  const ls=sys.lines.filter(l=>l.type==="HS"&&l.stops.length>=2),ids=[...new Set(ls.flatMap(l=>l.stops))];
+  /* catchment: each town counts toward its nearest high-speed station within 15 miles */
+  const pop={};ids.forEach(id=>pop[id]=0);
+  for(const p of PLACES){if(!gInRegion(p))continue;let best=null,bd=15;for(const id of ids){const d=miles(ST(id),p);if(d<bd){bd=d;best=id}}if(best)pop[best]+=p.pop}
+  ids.forEach(id=>{if(!pop[id])pop[id]=ST(id).pop||20000});
+  /* routes: every service of every line */
+  const R=[];ls.forEach((l,li)=>{const s=lineStats(l);svcList(l).forEach((sv,k)=>{const r=s.per[k];if(r.served<2)return;const st=[],tm=[];l.stops.forEach((id,i)=>{if(r.cum[i]!=null){st.push(id);tm.push(r.cum[i])}});R.push({li,hd:sv.hd,st,tm})})});
+  const at={};R.forEach((r,ri)=>r.st.forEach((id,i)=>(at[id]=at[id]||[]).push([ri,i])));
+  const pairs=[],perLine=new Array(ls.length).fill(0);let total=0;
+  for(const o of ids){/* Dijkstra over (route, index) states */
+    const best=new Map(),q=[];const push=(t,ri,i,lines)=>{const k=ri+":"+i;if(best.has(k)&&best.get(k).t<=t)return;best.set(k,{t,ri,i,lines});q.push(k)};
+    (at[o]||[]).forEach(([ri,i])=>push(Math.min(R[ri].hd,60)/2,ri,i,[R[ri].li]));
+    const arr={};
+    while(q.length){let bi=0;for(let j=1;j<q.length;j++)if(best.get(q[j]).t<best.get(q[bi]).t)bi=j;const k=q.splice(bi,1)[0],n=best.get(k),r=R[n.ri],s=r.st[n.i];
+      if(!arr[s]||arr[s].t>n.t)arr[s]={t:n.t,lines:n.lines};
+      for(const j of [n.i-1,n.i+1])if(j>=0&&j<r.st.length)push(n.t+Math.abs(r.tm[j]-r.tm[n.i]),n.ri,j,n.lines);
+      (at[s]||[]).forEach(([rj,i2])=>{if(rj!==n.ri)push(n.t+Math.min(R[rj].hd,60)/2+(R[rj].li===r.li?1:6),rj,i2,R[rj].li===r.li?n.lines:[...n.lines,R[rj].li])})}
+    for(const d of ids){if(d<=o||!arr[d])continue;const A=ST(o),B=ST(d),dm=miles(A,B);if(dm<40)continue;
+      const tr=arr[d].t+GC.access,car=dm*1.2/62*60+10,air=dm>180?165+dm/450*60:1e9,alt=Math.min(car,air);
+      const share=.85/(1+Math.exp((tr-alt)/45)),market=6.5e6*(pop[o]/1e6)**.55*(pop[d]/1e6)**.55/(Math.max(dm,110)/100)**1.4*Math.min(1,dm/130),riders=market*share;
+      total+=riders;arr[d].lines.forEach(li=>perLine[li]+=riders);pairs.push({a:o,b:d,riders,t:arr[d].t,car,air,dm})}}
+  pairs.sort((x,y)=>y.riders-x.riders);const byId={};ls.forEach((l,i)=>byId[l.id]=perLine[i]);
+  const r={total,pairs,byLine:byId,pop};gCache={key,r};return r}
+function gPotential(g){/* rough size of the prize: pairs of the biggest metro areas in the region */
+  const hubs=[];for(const c of PLACES){if(c.pop<120000||miles(g,c)>g.r)continue;if(hubs.some(h=>miles(h.c,c)<25))continue;hubs.push({c,pop:PLACES.filter(q=>miles(c,q)<=15).reduce((a,q)=>a+q.pop,0)});if(hubs.length>=12)break}
+  let P=0;for(let i=0;i<hubs.length;i++)for(let j=i+1;j<hubs.length;j++){const dm=miles(hubs[i].c,hubs[j].c);if(dm<40||dm>600)continue;P+=6.5e6*(hubs[i].pop/1e6)**.55*(hubs[j].pop/1e6)**.55/(Math.max(dm,110)/100)**1.4*Math.min(1,dm/130)*.6}
+  return P}
+function gStars(riders){const g=G();if(!g)return {n:0,goals:[]};const goals=g.goals||[.15,.3,.45].map(k=>k*gPotential(g));return {n:goals.filter(x=>riders>=x).length,goals}}
+const fmtR=n=>n>=1e6?(n/1e6).toFixed(n>=1e7?0:1)+"M":n>=1e3?Math.round(n/1e3)+"k":Math.round(n)+"";
+/* ---- HUD on the map ---- */
+function renderHUD(){const el=$("hud");if(!el)return;const g=G();document.body.classList.toggle("game",!!g);if(!g){el.hidden=true;$("gMask").setAttribute("d","");return}
+  const c=gCost(),r=gRiders(),st=gStars(r.total),left=g.budget-c.total,pct=Math.min(100,c.total/g.budget*100),next=st.goals[st.n];
+  el.hidden=false;el.innerHTML=`<div class="hudt"><b>${esc(g.name)}</b><span class="stars" aria-label="${st.n} of 3 stars">${[0,1,2].map(i=>`<i class="${i<st.n?"on":""}">★</i>`).join("")}</span></div>
+   <div class="hudr"><div><span>Budget left</span><b class="${left<0?"neg":""}">$${left.toFixed(1)}B</b></div><div><span>Riders a year</span><b>${fmtR(r.total)}</b></div><div><span>${next?"Next star":"All stars"}</span><b>${next?fmtR(next):"✓"}</b></div></div>
+   <div class="bar" role="meter" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="${g.budget}" aria-valuenow="${c.total.toFixed(1)}"><i style="width:${pct}%"></i></div>`;
+  if(st.n>(gCache.stars||0)&&gCache.stars!=null&&st.n>0)toast(`★ Star ${st.n} earned! ${st.n<3?`Next goal: ${fmtR(st.goals[st.n])} riders a year.`:"You got all three."}`);gCache.stars=st.n}
+/* ---- budget rules ---- */
+function gLineCost(stops){const tmp={id:"__tmp",type:"HS",stops,hd:30,svc:[]};const before=gCost().total;sys.lines.push(tmp);const after=gCost().total;sys.lines.pop();return {line:after-before,after}}
+function gOver(){const g=G();return g&&gCost().total>g.budget+1e-6}
+/* ---- challenge panel ---- */
+function pGame(){const el=$("p-build"),g=G(),c=gCost(),r=gRiders(),st=gStars(r.total),ls=sys.lines.filter(l=>l.type==="HS");
+  let h=`<div class="card"><h3>Challenge</h3><b style="font-size:18px">${esc(g.name)}</b><p class="note">${esc((gScenario(g.sid)||{}).blurb||`Everything within ${g.r} miles of ${g.name.replace(/ area$/,"")}.`)}</p>
+   <p class="note" style="color:var(--fg)">Build high-speed lines inside the circle with $${g.budget}B. Score is riders a year. Stars at ${st.goals.map(fmtR).join(", ")}.</p>
+   <div class="row"><button class="btn pri" id="gDraw" type="button">${drawing?"Finish line":"Draw a high-speed line"}</button>${drawing?`<button class="btn" id="gCancel" type="button">Cancel</button>`:""}</div></div>
+   <div class="card"><h3>Where the money goes</h3><table><tbody>
+    <tr><td>Track</td><td>$${c.track.toFixed(1)}B</td></tr><tr><td>Stations (${c.nst} × $${GC.station*1000}M)</td><td>$${c.stations.toFixed(1)}B</td></tr><tr><td>Trains (${c.nfleet} × $${GC.train*1000}M)</td><td>$${c.trains.toFixed(1)}B</td></tr>
+    <tr><td><b>Spent</b></td><td><b>$${c.total.toFixed(1)}B of $${g.budget}B</b></td></tr></tbody></table>
+    <p class="note">Track costs about $${GC.rural}M a mile in the country and $${GC.urban}M a mile near big cities, where it needs tunnels and viaducts. More frequent trains need more trainsets.</p></div>`;
+  if(ls.length){h+=`<div class="card"><h3>Your lines</h3><table><thead><tr><th>Line</th><th>Riders</th><th>Cost</th><th>Per $B</th></tr></thead><tbody>${ls.map(l=>{const rr=r.byLine[l.id]||0,lc=gCost([l]).total;
+      return `<tr><td><span class="code" style="--c:${l.color}">${esc(l.code)}</span> ${esc(l.name)}</td><td>${fmtR(rr)}</td><td>$${lc.toFixed(1)}B</td><td>${fmtR(rr/Math.max(.1,lc))}</td></tr>`}).join("")}</tbody></table></div>
+    <div class="card"><h3>Busiest trips</h3><table><thead><tr><th>Trip</th><th>Train</th><th>Riders</th></tr></thead><tbody>${r.pairs.slice(0,8).map(p=>`<tr><td>${esc(ST(p.a).name)} – ${esc(ST(p.b).name)}<small class="tsub">car ${hm(p.car)}${p.air<1e8?` · fly ${hm(p.air)}`:""}</small></td><td>${hm(p.t+GC.access)}</td><td>${fmtR(p.riders)}</td></tr>`).join("")||`<tr><td colspan="3" class="note">Connect two cities at least 40 miles apart.</td></tr>`}</tbody></table>
+    <p class="note">Train times include the wait, changes and getting to the station. People pick the train when it beats driving or flying, so big cities 100 to 500 miles apart pay off most.</p></div>`}
+  h+=`<div class="card"><h3>Leaderboard</h3>${boardHTML(g.sid)}<div class="row"><button class="btn sm pri" id="gSubmit" type="button"${ls.length?"":" disabled"}>Post my score</button><button class="btn sm" id="gNew" type="button">Other challenges</button><button class="btn sm" id="gLeave" type="button">Back to free build</button></div></div>`;
+  el.innerHTML=h;
+  $("gDraw").onclick=()=>{if(drawing)finishLine();else setTool("line")};$("gCancel")?.addEventListener("click",cancelLine);
+  $("gSubmit").onclick=gSubmit;$("gNew").onclick=gPicker;$("gLeave").onclick=()=>{newSystem();renderHUD()};subscribeBoard()}
+/* ---- leaderboard (one doc per player: board/<id>) ---- */
+function subscribeBoard(){if(boardSub||!DB)return;boardSub=true;const t=setTimeout(()=>{if(!boardLoaded){boardLoaded="err";if(G()&&pane==="build")pGameRefresh()}},10000);
+  DB.collection("board").onSnapshot(q=>{board=q.docs.map(d=>({id:d.id,s:(d.data()||{}).s||{}}));if(!q.metadata.fromCache){boardLoaded=true;clearTimeout(t)}
+    const ids=board.map(b=>b.id);if(USER&&ids.length)USER.profiles(ids).then(p=>{boardName=p||{};pGameRefresh()}).catch(()=>{});pGameRefresh()},()=>{clearTimeout(t);boardLoaded="err";pGameRefresh()})}
+function pGameRefresh(){if(G()&&pane==="build"&&!drawing)pGame()}
+function boardHTML(sid){if(!DB)return `<p class="note">Sign in to claude.ai to post scores and see everyone's.</p>`;if(boardLoaded==="err")return `<p class="note">The leaderboard can't be reached right now.</p>`;
+  if(!boardLoaded&&!board.length)return `<p class="note">Loading scores…</p>`;
+  const rows=board.map(b=>({id:b.id,v:b.s[sid]})).filter(x=>x.v&&isFinite(x.v.r)).sort((a,b)=>b.v.r-a.v.r).slice(0,10);
+  if(!rows.length)return `<p class="note">No scores yet for this challenge. Be the first.</p>`;
+  return `<table class="lb"><tbody>${rows.map((x,i)=>`<tr${x.id===ME?' class="me"':""}><td>${i+1}</td><td>${x.id===ME?"You":esc((boardName[x.id]&&boardName[x.id].name)||"Someone")}</td><td>${"★".repeat(Math.max(0,Math.min(3,x.v.st|0)))}</td><td>${fmtR(x.v.r)}</td><td>$${(+x.v.c).toFixed(0)}B</td></tr>`).join("")}</tbody></table>`}
+async function gSubmit(){const g=G();if(!g)return;if(!DB||!ME){toast("Sign in to claude.ai to post scores.");return}if(gOver()){toast("You're over budget. Trim the network first.");return}
+  const r=gRiders(),st=gStars(r.total),c=gCost();
+  try{const ref=DB.doc("board/"+ME),cur=await ref.get(),s=cur.exists?{...((cur.data()||{}).s||{})}:{};const prev=s[g.sid];
+    if(prev&&prev.r>=r.total){toast(`Your best here is still ${fmtR(prev.r)} riders. Beat it to post again.`);return}
+    s[g.sid]={r:Math.round(r.total),st:st.n,c:+c.total.toFixed(1),n:sys.lines.filter(l=>l.type==="HS").length,at:Date.now()};await ref.set({s});toast(prev?"New personal best posted!":"Score posted")}
+  catch(e){toast(e&&e.code==="invalid_argument"?"You can't post scores from this view.":"Couldn't post your score. Try again.")}}
+/* ---- picking a challenge ---- */
+function gPicker(){const big=PLACES.filter(p=>p.pop>=100000&&p.rg!=="AK"&&p.rg!=="HI").slice(0,500).sort((a,b)=>a.name.localeCompare(b.name));
+  $("mbox").innerHTML=`<h2>High-speed rail challenge</h2><p class="note">You get a budget and a region. Build high-speed lines that carry as many riders as you can. Pick a challenge:</p>
+   <div class="scen">${SCEN.map(s=>`<button class="sc" data-sc="${s.id}" type="button"><b>${esc(s.name)}</b><span>$${s.budget}B</span><small>${esc(s.blurb)}</small></button>`).join("")}</div>
+   <div class="card" style="gap:8px"><b>Your area</b><p class="note">Build within 260 miles of any city. The budget depends on how many people live there.</p>
+    <div class="row"><select id="gArea" aria-label="Your city" style="flex:1;min-width:0;border:1px solid var(--rule);border-radius:6px;padding:6px 8px;background:var(--land)">${big.map(p=>`<option value="${esc(p.key)}">${esc(p.name)}, ${esc(p.rg)}</option>`).join("")}</select><button class="btn pri" id="gAreaGo" type="button">Play</button></div></div>
+   <div class="row"><button class="btn" id="gClose" type="button">Not now</button></div>`;
+  $("modal").hidden=false;const close=()=>$("modal").hidden=true;$("gClose").onclick=close;
+  document.querySelectorAll("[data-sc]").forEach(b=>b.onclick=()=>{close();startGame(gScenario(b.dataset.sc))});
+  $("gAreaGo").onclick=()=>{const p=PLACES.find(q=>q.key===$("gArea").value);if(p){close();startGame(areaScenario(p))}}}
+
+/* ---------------- export / import ---------------- */
+function confirmBox(title,body,ok,fn){$("mbox").innerHTML=`<h2>${esc(title)}</h2><p class="note">${esc(body)}</p><div class="row"><button class="btn pri" id="mOk" type="button">${esc(ok)}</button><button class="btn" id="mNo" type="button">Cancel</button></div>`;
+  $("modal").hidden=false;$("mOk").onclick=()=>{$("modal").hidden=true;fn()};$("mNo").onclick=()=>$("modal").hidden=true;$("mOk").focus()}
+function exportSVG(){const pts=Object.values(sys.stations);if(!pts.length)return null;
+  let x0=Math.min(...pts.map(p=>p.x)),x1=Math.max(...pts.map(p=>p.x)),y0=Math.min(...pts.map(p=>p.y)),y1=Math.max(...pts.map(p=>p.y));const pad=Math.max(20,(x1-x0+y1-y0)*.08);x0-=pad;y0-=pad;x1+=pad;y1+=pad;
+  const W=1600,s=W/(x1-x0),H=Math.round((y1-y0)*s),cs=getComputedStyle(document.documentElement),c=v=>cs.getPropertyValue(v).trim();
+  const sv=document.createElementNS(NS,"svg");const cl=svg.cloneNode(true);cl.setAttribute("viewBox",`${x0} ${y0} ${x1-x0} ${y1-y0}`);cl.setAttribute("width",W);cl.setAttribute("height",H);cl.setAttribute("xmlns",NS);
+  cl.querySelector("#gPrev").innerHTML="";cl.querySelector("#gSel").innerHTML="";cl.querySelector("#gPlaces").innerHTML="";
+  const style=`<style>.land{fill:${c("--land")};stroke:${c("--edge")};stroke-width:.6}.foreign{fill:${c("--foreign")};stroke:${c("--edge")};stroke-width:.6}.borders{fill:none;stroke:${c("--edge")};stroke-width:.6}.ln{fill:none;stroke-linecap:round;stroke-linejoin:round}.st{fill:${c("--land")};stroke:${c("--fg")}}.stl{font-family:Overpass,Arial,sans-serif;font-weight:600;fill:${c("--fg")};paint-order:stroke;stroke:${c("--land")};stroke-linejoin:round}</style>`;
+  cl.querySelector("#bgr").setAttribute("fill",c("--water"));
+  let out=new XMLSerializer().serializeToString(cl);out=out.replace(/^<svg([^>]*)>/,(m,a)=>`<svg${a}>${style}<text x="${x0+pad*.3}" y="${y0+pad*.55}" font-family="Overpass,Arial,sans-serif" font-weight="800" font-size="${pad*.38}" fill="${c("--fg")}">${esc(sys.name)}</text>`);
+  return {svg:out,W,H}}
+$("bExport").onclick=()=>{$("mbox").innerHTML=`<h2>Export “${esc(sys.name)}”</h2><p class="note">Save the system as a file you can import again later, or as a picture of the map.</p>
+  <div class="row"><button class="btn pri" id="xJson" type="button">System file (.json)</button><button class="btn" id="xSvg" type="button">Map (.svg)</button><button class="btn" id="xPng" type="button">Map (.png)</button></div><div class="row"><button class="btn" id="xNo" type="button">Close</button></div>`;
+  $("modal").hidden=false;$("xNo").onclick=()=>$("modal").hidden=true;
+  const fn=(sys.name||"rail-system").replace(/[^\w\- ]+/g,"").trim().replace(/\s+/g,"-").toLowerCase()||"rail-system";
+  const save=async(name,data)=>{if(!dl){toast("Downloads aren't available here.");return}try{await dl.save({filename:name,data});toast("Saved "+name)}catch(e){if(e&&e.code!=="declined")toast("Couldn't save the file.")}};
+  $("xJson").onclick=()=>save(fn+".json",JSON.stringify({railBuilder:1,...sysDoc()},null,1));
+  $("xSvg").onclick=()=>{const r=exportSVG();if(!r){toast("Add some stations first.");return}save(fn+".svg",r.svg)};
+  $("xPng").onclick=async()=>{const r=exportSVG();if(!r){toast("Add some stations first.");return}const img=new Image(),url=URL.createObjectURL(new Blob([r.svg],{type:"image/svg+xml"}));img.src=url;try{await img.decode()}catch(e){}
+    const cv=document.createElement("canvas");cv.width=r.W;cv.height=r.H;cv.getContext("2d").drawImage(img,0,0);URL.revokeObjectURL(url);cv.toBlob(b=>b&&save(fn+".png",b),"image/png")}};
+$("fImport").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;try{const v=JSON.parse(await f.text());if(!v.stations||!Array.isArray(v.lines))throw 0;
+  for(const [id,s] of Object.entries(v.stations)){if(typeof s.x!=="number"||typeof s.y!=="number"||typeof s.lat!=="number")throw 0;s.name=String(s.name||"Station").slice(0,60)}
+  v.lines=v.lines.filter(l=>TY[l.type]&&Array.isArray(l.stops)&&l.stops.every(id=>v.stations[id])&&l.stops.length>=2).map(l=>({id:String(l.id||uid()),type:l.type,code:String(l.code||TY[l.type].code).slice(0,8),name:String(l.name||"").slice(0,80),color:/^#[0-9a-f]{6}$/i.test(l.color)?l.color:TY[l.type].col,hd:HDS.includes(+l.hd)?+l.hd:TY[l.type].hd,stops:l.stops,svc:(Array.isArray(l.svc)?l.svc:[]).slice(0,8).map(sv=>({id:String(sv.id||uid()),name:String(sv.name||"Service").slice(0,24),kind:SVK[sv.kind]?sv.kind:"C",hd:HDS.includes(+sv.hd)?+sv.hd:TY[l.type].hd,skip:(Array.isArray(sv.skip)?sv.skip:[]).filter(id=>l.stops.includes(id))}))}));
+  sys={id:uid(),name:String(v.name||"Imported system").slice(0,80),created:Date.now(),updated:Date.now(),stations:v.stations,lines:v.lines};afterLoad();scheduleSave();toast("Imported")}
+  catch(err){toast("That file isn't a Rail Builder system.")}};
+
+/* ---------------- example ---------------- */
+function loadExample(){const by=n=>PLACES.find(p=>p.name===n.split(",")[0]&&p.rg===n.split(",")[1]);
+  const mk=n=>{const p=by(n);const id=uid();sys.stations[id]={name:p.name,x:p.x,y:p.y,lat:p.lat,lon:p.lon,pop:p.pop,place:p.key,rg:p.rg};return id};
+  sys=blankSystem();sys.name="Example: Texas Triangle";const S={};["Dallas,TX","Fort Worth,TX","Waco,TX","Austin,TX","San Antonio,TX","Houston,TX","College Station,TX","Arlington,TX","Killeen,TX","San Marcos,TX","Katy,TX","Sugar Land,TX","Baytown,TX"].forEach(n=>{if(by(n))S[n.split(",")[0]]=mk(n)});
+  const L=(type,code,stops,hd)=>{const st=stops.map(n=>S[n]).filter(Boolean);if(st.length<2)return;sys.lines.push({id:uid(),type,code,name:`${ST(st[0]).name}–${ST(st[st.length-1]).name}`,color:TY[type].col,hd:hd||TY[type].hd,stops:st})};
+  L("HS","HS1",["Dallas","College Station","Houston"]);L("HS","HS2",["Fort Worth","Dallas","Waco","Austin","San Antonio"]);
+  sys.lines[1]&&(sys.lines[1].color="#E4007C");
+  L("IC","IC1",["Houston","Katy","San Antonio"],60);L("RE","RE1",["Waco","Killeen","Austin","San Marcos","San Antonio"],60);L("S","S1",["Fort Worth","Arlington","Dallas"],15);{const re=sys.lines.find(l=>l.code==="RE1");if(re){const x=autoSvc(re,"X");x.hd=120;re.svc=[x]}}L("S","S2",["Sugar Land","Houston","Baytown"],15);
+  afterLoad();scheduleSave();toast("Example loaded. It's yours to change.")}
+
+/* ---------------- boot ---------------- */
+async function boot(){
+  try{const r=await fetch("basemap.json");BASE=await r.json()}catch(e){toast("The map couldn't load. Reload the page to try again.");return}
+  $("gForeign").setAttribute("d",BASE.foreign);$("gBorders").setAttribute("d",BASE.borders);
+  $("gStates").innerHTML=BASE.states.map(s=>`<path class="land" d="${s.d}"><title>${esc(s.n)}</title></path>`).join("");
+  PLACES=BASE.places.map((p,i)=>({name:p[0],rg:p[1],x:p[2],y:p[3],lat:p[4],lon:p[5],pop:p[6],key:p[0]+"|"+p[1]}));
+  // inset boxes for Alaska and Hawaii (stations there must sit on a town)
+  for(const a of ["AK","HI"]){const el=[...$("gStates").children][BASE.states.findIndex(s=>s.a===a)];if(el){const b=el.getBBox();INSETS.push([b.x-10,b.y-10,b.x+b.width+10,b.y+b.height+10])}}
+  fetch("railnet.json").then(r=>r.json()).then(d=>{loadNet(d);GEO.clear();render();renderPanel()}).catch(()=>{});
+  try{const v=JSON.parse(localStorage.getItem("rb-current")||"null");if(v&&v.stations&&Array.isArray(v.lines)&&(v.lines.length||Object.keys(v.stations).length)){sys=v;afterLoad();setSave("Saved in this browser")}}catch(e){}
+  applyView();renderPanel();updateHint();
+  if(!window.claude)return;
+  const [db,user,downloads,smp]=await Promise.all([claude.use("db"),claude.use("user"),claude.use("downloads"),claude.use("sample")]);SAMPLE=smp;if(smp){try{const lim=await smp.limits();SAMPLE_TOOLS=!!(lim&&lim.tools)}catch(e){SAMPLE_TOOLS=false}}
+  DB=db;USER=user;dl=downloads;
+  if(user){ME=await user.id();const w=await user.can("data.write");if(w===false&&!ME)canWrite=false}
+  if(DB&&ME){await loadMine();if(sys.lines.length||Object.keys(sys.stations).length){dirty=true;saveNow()}else setSave("Saves to your account","ok")}
+  subscribeGallery();if(pane==="mine"||pane==="gallery"||pane==="ai")renderPanel()}
+window.addEventListener("resize",render);
+boot();
+</script>
+
+</body></html>
