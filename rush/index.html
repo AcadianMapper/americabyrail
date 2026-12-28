@@ -4463,7 +4463,7 @@ syncSetup();
 <script>
 /* ===================== Detective games: Alibi, Head Them Off, Dead Drop ===================== */
 // They sit beside Case File under their own tab and share the puzzle page's map and panel.
-const DT_VIEWS=new Set(["dethub","al","hto","dd"]);
+const DT_VIEWS=new Set(["dethub","al","hto","hsu","dd"]);
 const DT_WHO=["Ruby Vance, jazz singer","Otis Bell, piano tuner","Marlowe Finch, antiques dealer","Dot Kowalski, card dealer","Silas Crane, clockmaker","Inez Duarte, tango teacher","Gus Petrakis, diner owner","Pearl Whitlock, novelist","Hank Boudreaux, riverboat pilot","Lena Sorensen, map collector","Cosmo Reed, stage magician","Maeve O'Dell, reporter","Theo Lambert, chess champion","Birdie Lane, stunt pilot","Rafael Cruz, art restorer","Winnie Cho, violin maker","Ezra Stone, geologist","Colette Marsh, perfumer"];
 const DT_LOOT=["The Golden Spike","The mayor's pocket watch","A priceless violin","The blueprints for a new locomotive","The championship trophy","A suitcase of rare stamps","The museum's meteorite","The secret chili recipe","The station master's keys","A signed first edition"];
 const dtShuffle=(a,R)=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -4476,17 +4476,21 @@ const dtCoach=t=>arStore("dt-tips")===0?`<p style="margin:6px 0"><button class="
 const DT_HOW={
   al:{name:"Alibi",goal:"Find the thief: the only suspect who had time to do it.",steps:[["Every suspect has two trips","One to reach the crime, and one to get to where they were seen afterwards."],["Press Check to test a trip","If the fastest train is too late for either one, that suspect is innocent."],["Accuse the one who could make both","Fewer checks means more points. You can get it wrong once."]]},
   hto:{name:"Head Them Off",goal:"Catch a suspect by getting to a station before their train does.",steps:[["See where their train stops","The list shows when they get to each stop, and when you could."],["Go to a stop you can reach first","Green stops are ones where you'd beat them."],["Wait for them there","If they change trains first, you get news of where, and you can pick a new stop."]]},
+  hsu:{name:"Head Them Off: you run",goal:"You're the suspect. Reach any one of three getaway cities before the detective catches you.",steps:[["Pick a train","Green trains are safe for at least one stop."],["Hop off before the detective cuts you off","They hear which train you're on and race ahead of it. Get off at a green stop, then switch trains to shake them."],["Reach a green city on the map","Any of the three will do. Faster escapes score more."]]},
   dd:{name:"Dead Drop",goal:"Like Guess Who, with cities. Find their briefcase before they find yours.",steps:[["Hide your briefcase","Tap any city on the map."],["Ask a yes or no question each turn","Such as “Is it further north than Denver?” Cities that don't fit drop off your map."],["Open a locker when you think you know","The right city wins. A wrong one costs you your turn. On Medium and Hard, each side may lie once."]]}};
 function dtIntro(k,start){const h=DT_HOW[k];AR.view="dethub";$("arPanel").innerHTML=`<div class="arhead"><h2>${h.name}</h2><span>How to play</span></div><p class="status">${h.goal}</p><ol class="dthow">${h.steps.map(([a,b])=>`<li><b>${a}</b>${b}</li>`).join("")}</ol><div class="actions"><button class="big" id="dtGo">Start</button><button class="ghost" id="dtHome">Back</button></div>`;
   $("arPanel").scrollTop=0;$("dtGo").onclick=()=>{arStore("dt-seen-"+k,1);start()};$("dtHome").onclick=()=>arShow("dethub")}
 $("arPanel").addEventListener("click",e=>{const b=e.target.closest("[data-tips]");if(b){arStore("dt-tips",+b.dataset.tips);arShow(AR.view)}});
 /* fastest trips from one station to everywhere, on a given timetable */
-function dtAll(S0,o,t0,lim){const n=NAMES.length,best=new Float64Array(n).fill(Infinity),inC=new Int32Array(n).fill(-1),tripB=new Int32Array(S0.trips.length).fill(-1),oi=IDX[o];
+const dtBoard={S:null,a:null}; // where each train was boarded; one big array, cleaned up after every search
+function dtAll(S0,o,t0,lim){const n=NAMES.length,best=new Float64Array(n).fill(Infinity),inC=new Int32Array(n).fill(-1),bd=new Int32Array(n),oi=IDX[o],used=[];
+  if(dtBoard.S!==S0){dtBoard.S=S0;dtBoard.a=new Int32Array(S0.trips.length).fill(-1)}const tripB=dtBoard.a;
   best[oi]=t0;const {ord,DEP,ARR,DS,AS,TR}=S0;let lo=0,hi=ord.length;while(lo<hi){const m=(lo+hi)>>1;if(DEP[ord[m]]<t0)lo=m+1;else hi=m}
   for(let q=lo;q<ord.length;q++){const c=ord[q],dt=DEP[c];if(dt>lim)break;const t=TR[c];
-    if(tripB[t]<0){const s=DS[c],need=s===oi?t0:best[s]+XFER;if(need>dt)continue;tripB[t]=c}
-    const a=AS[c];if(ARR[c]<best[a]){best[a]=ARR[c];inC[a]=c}}
-  return {best,legsTo(d){const legs=[];let s=d,g=0;while(s!==oi&&g++<40){const c=inC[s];if(c<0)return null;const t=TR[c],b=tripB[t];legs.unshift({t,b,e:c});s=DS[b]}return s===oi&&legs.length?legs:null}}}
+    if(tripB[t]<0){const s=DS[c],need=s===oi?t0:best[s]+XFER;if(need>dt)continue;tripB[t]=c;used.push(t)}
+    const a=AS[c];if(ARR[c]<best[a]){best[a]=ARR[c];inC[a]=c;bd[a]=tripB[t]}}
+  for(const t of used)tripB[t]=-1;
+  return {best,legsTo(d){const legs=[];let s=d,g=0;while(s!==oi&&g++<40){const c=inC[s];if(c<0)return null;const b=bd[s];legs.unshift({t:TR[c],b,e:c});s=DS[b]}return s===oi&&legs.length?legs:null}}}
 // the map shrinks on a phone, so draw marks and names bigger there; names that would overlap are left out
 const dtFit=(svg,names,pad,min)=>arFit(svg,names,pad,min)*Math.min(2.1,Math.max(1,720/(svg.clientWidth||975)));
 function dtNamer(k){const placed=[],vb=$("arMap").viewBox.baseVal;return (n,txt,sc=1,cls="",must)=>{const c=C[n],fs=11*k*sc,w=txt.length*fs*.56,left=c.x+9*k+w>vb.x+vb.width,b=left?[c.x-9*k-w,c.y-fs*.7,c.x-5*k,c.y+fs*.45]:[c.x+5*k,c.y-fs*.7,c.x+7*k+w,c.y+fs*.45];
@@ -4627,6 +4631,199 @@ function htRender(){const z=AR.hto,S0=z.S,P=$("arPanel"),svg=$("arMap");
   $("htGo")&&($("htGo").onclick=()=>{htGo(h.sel);P.scrollTop=0});$("htWait")&&($("htWait").onclick=()=>{htWait();P.scrollTop=0});
   $("htNext")&&($("htNext").onclick=()=>{z.i++;htRender();P.scrollTop=0})}
 
+/* ===== Head Them Off, as the suspect: reach a getaway city before the computer cuts you off ===== */
+// The detective hears which train you board as it leaves, and where you get off, but not where you plan to get off.
+// It takes them up to ten minutes to react (which also keeps the look-ahead quick).
+// They go to the first stop your train makes that they can reach in time. If there isn't one, they guess your getaway city.
+const hsMemo={S:null,m:new Map()};
+function hsAll(S0,o,t){if(hsMemo.S!==S0||hsMemo.m.size>400){hsMemo.S=S0;hsMemo.m.clear()}const k=o+"|"+t;let v=hsMemo.m.get(k);if(!v)hsMemo.m.set(k,v=dtAll(S0,o,t,t+4*60));return v}
+const hsCopy=c=>({at:c.at,t:c.t,q:c.q.slice(),pres:c.pres.map(x=>({...x})),rode:c.rode.slice()});
+function hsAdvance(S0,cop,T){while(cop.q.length&&S0.DEP[cop.q[0].b]<=T){const lg=cop.q.shift();cop.pres[cop.pres.length-1].b=S0.DEP[lg.b];cop.rode.push(lg);cop.at=NAMES[S0.AS[lg.e]];cop.t=S0.ARR[lg.e];cop.pres.push({st:cop.at,a:cop.t,b:Infinity})}}
+const hsMeet=(cop,st,a,b)=>cop.pres.find(x=>x.st===st&&x.a<=b&&x.b>=a);
+function hsCalls(S0,c){const tp=S0.trips[S0.TR[c]],last=tp.c0+tp.n-1,out=[];for(let q=c;q<=last;q++)out.push({e:q,st:NAMES[S0.AS[q]],a:S0.ARR[q],b:q<last?S0.DEP[q+1]:S0.ARR[q]});return out}
+const hsNear=(n,exits)=>Math.min(...exits.map(x=>miles(n,x)));
+/* what the detective does about a train leaving now: cut = the first stop where they could be waiting */
+const hsReact=(cop,T)=>Math.max(cop.t,Math.ceil(T/10)*10);
+function hsPlan(S0,r,cop,calls,T,go){const t=hsReact(cop,T),all=hsAll(S0,cop.at,t),eta=n=>n===cop.at?Math.max(cop.t,T):all.best[IDX[n]],cut=calls.findIndex(x=>eta(x.st)<=x.b);
+  if(!go)return {cut};if(cut>=0)return {cut,legs:all.legsTo(IDX[calls[cut].st])||[]};
+  // can't cut the train off: guess the getaway city it gets closest to, and set out for it
+  const far=dtAll(S0,cop.at,t,t+12*60),to=r.exits.map(x=>[x,Math.min(...calls.slice(0,12).map(y=>miles(y.st,x)))/Math.max(40,miles(r.at,x))]).sort((a,b)=>a[1]-b[1])[0][0];
+  return {cut,legs:to===cop.at?[]:far.legsTo(IDX[to])||[]}}
+/* look ahead at one departure without taking it */
+function hsLook(S0,r,c){const dep=S0.DEP[c],cop=hsCopy(r.cop);hsAdvance(S0,cop,dep);const calls=hsCalls(S0,c),late=!!hsMeet(cop,r.at,r.t,dep)||cop.rode.some(l=>l.t===S0.TR[c]&&l.e>=c),cut=late?0:hsPlan(S0,r,cop,calls,dep).cut;
+  const safe=(cut<0?calls:calls.slice(0,cut)).filter(x=>x.a<=r.end);return {c,dep,late,cut,calls,safe}}
+function hsDeps(S0,r){const out=[],seen=new Set();for(const c of S0.byDep[IDX[r.at]]){const d=S0.DEP[c];if(d<(r.first?r.t:r.t+XFER))continue;if(d>r.t+150||d>r.end)break;if(seen.has(S0.TR[c]))continue;seen.add(S0.TR[c]);out.push(c)}
+  // one train per line, direction and pattern is enough, the soonest one
+  const k=new Set();return out.filter(c=>{const tp=S0.trips[S0.TR[c]],key=tp.l+"|"+tp.dir+"|"+tp.pn;if(k.has(key))return false;k.add(key);return true})}
+function hsOpts(S0,r){const now=hsNear(r.at,r.exits);return hsDeps(S0,r).map(c=>{const o=hsLook(S0,r,c);o.gain=o.safe.length?now-Math.min(...o.safe.map(x=>hsNear(x.st,r.exits))):-1;return o})}
+function hsRide(S0,r,c,e){const dep=S0.DEP[c],calls=hsCalls(S0,c),end=(over,t,st)=>{r.over=over;r.t=t;r.where=st};
+  hsAdvance(S0,r.cop,dep);const w=hsMeet(r.cop,r.at,r.t,dep);if(w)return end("caught",Math.max(w.a,r.t),r.at);
+  const lift=r.cop.rode.find(l=>l.t===S0.TR[c]&&l.e>=c);r.path.push({t:S0.TR[c],b:c,e});if(lift)return end("caught",dep,r.at);
+  r.cop.q=hsPlan(S0,r,r.cop,calls,dep,true).legs;
+  for(const x of calls){if(x.e>e)break;const b=x.e===e?x.a:x.b;hsAdvance(S0,r.cop,b);const m=hsMeet(r.cop,x.st,x.a,x.b);if(m&&(x.e!==e||m.a<=x.b)){r.path[r.path.length-1].e=x.e;r.at=x.st;return end("caught",Math.max(x.a,m.a),x.st)}}
+  r.at=NAMES[S0.AS[e]];r.t=S0.ARR[e];r.first=false;
+  if(r.exits.includes(r.at))return end("free",r.t,r.at);
+  if(r.t>=r.end)return end("late",r.end,r.at);
+  // they hear where you got off, and come straight over if they're close
+  hsAdvance(S0,r.cop,r.t);const t=hsReact(r.cop,r.t),all=hsAll(S0,r.cop.at,t);if(all.best[IDX[r.at]]<=r.t+60)r.cop.q=all.legsTo(IDX[r.at])||[];else r.cop.q=[]}
+const hsFresh=r=>({...r,cop:hsCopy(r.cop),path:[],over:null});
+/* Runs worked out ahead of time from the fixed GAMEDAY timetable, each checked to be winnable.
+   [0 = gentle opener, you start in, detective starts in, start time, three getaway cities, earliest possible arrival] */
+const HS_RUNS=[[0,"Memphis","Evansville",795,"Tallahassee","Madison","Tulsa",1143],
+[0,"Amarillo","Santa Fe",835,"Denver","Albuquerque","Fort Worth",964],
+[0,"Birmingham","Athens-Clarke County",830,"Houston","Cleveland","Durham",1134],
+[0,"Columbus","Kalamazoo",720,"Durham","Chicago","Montgomery",887],
+[0,"Dallas","Norman",795,"Amarillo","Mobile","Tulsa",980],
+[0,"Des Moines","Rochester MN",805,"Rockford","St. Louis","Minneapolis",920],
+[0,"Baltimore","New York",760,"Knoxville","Rochester","Providence",915],
+[0,"Charlotte","Richmond",735,"Chicago","Chattanooga","Buffalo",923],
+[0,"Omaha","Waterloo",825,"Arlington","Rockford","Nashville",1116],
+[0,"San Jose","Visalia",950,"Riverside","Salt Lake City","Salem",1194],
+[0,"Pittsburgh","Wilmington",755,"Fayetteville NC","Fort Wayne","Yonkers",935],
+[0,"Tallahassee","Athens-Clarke County",775,"Lexington","Port St. Lucie","Shreveport",980],
+[0,"Memphis","St. Louis",825,"Knoxville","Lincoln","Fort Wayne",1040],
+[0,"Boise","Pasco",850,"Salem","Oakland","Henderson",1097],
+[0,"Durham","Dale City",730,"Detroit","Worcester","Chattanooga",983],
+[0,"Huntsville","Macon",805,"Norfolk","Detroit","Oklahoma City",1115],
+[0,"Omaha","Topeka",790,"Oklahoma City","Nashville","Aurora IL",1070],
+[0,"Shreveport","Houston",780,"St. Louis","Corpus Christi","Mobile",1070],
+[0,"Huntsville","Knoxville",790,"Rockford","Houston","Pittsburgh",1141],
+[0,"Mobile","Montgomery",785,"Knoxville","Pasadena TX","Miami",1040],
+[0,"Fayetteville NC","Asheville",755,"Port St. Lucie","Huntsville","Indianapolis",1130],
+[0,"Jackson","Birmingham",805,"Nashville","Oklahoma City","Houston",1013],
+[0,"Buffalo","Frederick",750,"Lexington","Milwaukee","Philadelphia",925],
+[0,"Houston","Lafayette",785,"New Orleans","Wichita","Memphis",940],
+[0,"Baltimore","New York",735,"Chattanooga","Boston","Buffalo",906],
+[0,"San Jose","San Buenaventura (Ventura)",950,"San Diego","Salem","Salt Lake City",1171],
+[0,"Las Vegas","Apple Valley CA",945,"Albuquerque","Tucson","San Francisco",1187],
+[0,"Lexington","Nashville",760,"Huntsville","Detroit","Durham",953],
+[0,"Little Rock","Longview",785,"Houston","Oklahoma City","Mobile",1040],
+[0,"Virginia Beach","Greensboro",745,"Providence","Cincinnati","Atlanta",1026],
+[0,"Jackson","Memphis",830,"Oklahoma City","Charlotte","Austin",1087],
+[0,"Atlanta","Charlotte",735,"Tampa","Lexington","Raleigh",905],
+[0,"Houston","Allen",805,"Montgomery","Oklahoma City","Little Rock",1040],
+[0,"Durham","Virginia Beach",755,"Tallahassee","Cincinnati","Rochester",1064],
+[0,"Virginia Beach","Washington",740,"Atlanta","Worcester","Cincinnati",1026],
+[0,"St. Louis","Gary",800,"Lexington","Wichita","Birmingham",1015],
+[0,"San Antonio","Houston",825,"Arlington","Jackson","El Paso",984],
+[0,"Salem","Yakima",900,"Spokane","Boise","Reno",1128],
+[0,"San Francisco","Redding",905,"Portland","Lancaster CA","Salt Lake City",1102],
+[0,"Reno","Livermore",955,"Los Angeles","Portland","Salt Lake City",1225],
+[1,"Austin","Fort Worth",820,"Tulsa","Shreveport","Amarillo",1019],
+[1,"Pasadena TX","Arlington",815,"Birmingham","Wichita","Lubbock",1148],
+[1,"Madison","Chicago",830,"Kansas City","Knoxville","Toledo",1029],
+[1,"Baton Rouge","Jackson",780,"Cape Coral","Atlanta","Wichita",1100],
+[1,"Richmond","Camden",770,"Lexington","Rochester","Boston",1044],
+[1,"Arlington","Oklahoma City",805,"St. Louis","Albuquerque","Wichita",1004],
+[1,"Portland","Kennewick",925,"Sacramento","Spokane","Boise",1128],
+[1,"Buffalo","Pittsburgh",770,"Yonkers","Madison","Washington",976],
+[1,"Fayetteville NC","Winston-Salem",765,"Indianapolis","Cape Coral","Philadelphia",1040],
+[1,"Montgomery","Gulfport",815,"Durham","Houston","Cape Coral",1194],
+[1,"Lubbock","Amarillo",805,"Shreveport","Kansas City","Albuquerque",1061],
+[1,"Corpus Christi","Pasadena TX",805,"Oklahoma City","Mobile","El Paso",1130],
+[1,"Atlanta","Greenville SC",735,"Raleigh","Springfield MO","Lexington",905],
+[1,"Tallahassee","Atlanta",750,"Little Rock","Chattanooga","Cape Coral",983],
+[1,"Lubbock","Amarillo",820,"Arlington","Tucson","Corpus Christi",1100],
+[1,"Austin","McKinney",805,"Shreveport","Oklahoma City","Lubbock",989],
+[1,"Colorado Springs","Santa Fe",845,"Wichita","Las Vegas","Albuquerque",1019],
+[1,"Winston-Salem","Raleigh",730,"Cleveland","Tampa","Atlanta",936],
+[1,"Corpus Christi","Houston",835,"Oklahoma City","El Paso","Jackson",1130],
+[1,"Wichita","Tulsa",825,"Dallas","Sioux Falls","Memphis",1008],
+[1,"Albuquerque","Las Cruces",895,"Henderson","Austin","Tucson",1105],
+[1,"Norfolk","Dale City",765,"Cincinnati","Rochester","Charlotte",920],
+[1,"Lubbock","Amarillo",785,"Kansas City","Fort Worth","Fort Collins",1052],
+[1,"Rochester","Cleveland",775,"Lexington","Baltimore","Rockford",996],
+[1,"Austin","Dallas",825,"Wichita","El Paso","Memphis",1119],
+[1,"Houston","Arlington",790,"Jackson","Springfield MO","Amarillo",1104],
+[1,"Corpus Christi","San Antonio",785,"Jackson","Dallas","El Paso",1010],
+[1,"San Diego","Santa Clarita",930,"Stockton","Henderson","Phoenix",1136],
+[1,"Virginia Beach","Richmond",750,"Huntsville","Detroit","Yonkers",976],
+[1,"Sioux Falls","Waterloo",780,"Fort Wayne","Wichita","Denver",1244],
+[1,"Santa Clarita","Enterprise NV",950,"Stockton","Salt Lake City","Phoenix",1136],
+[1,"Jackson","Little Rock",820,"Fort Worth","Nashville","Springfield MO",1026],
+[1,"Detroit","Kalamazoo",775,"Lexington","Milwaukee","Rochester",935],
+[1,"Winston-Salem","Greenville SC",750,"Mobile","Indianapolis","Orlando",1051],
+[1,"Pittsburgh","Washington",740,"Raleigh","Boston","Atlanta",983],
+[1,"Lubbock","Amarillo",800,"Tulsa","San Antonio","Fort Collins",1125],
+[1,"Nashville","Lexington",815,"Kansas City","Fayetteville NC","Cleveland",1104],
+[1,"Charlotte","Durham",745,"New York","Indianapolis","Tampa",1014],
+[1,"Jackson","Little Rock",780,"Nashville","Austin","Springfield MO",1013],
+[1,"Cleveland","Pittsburgh",735,"Madison","Providence","Charlotte",1009],
+[1,"San Diego","Los Angeles",935,"Phoenix","Las Vegas","Reno",1125],
+[1,"Rockford","Oshkosh",790,"Sioux Falls","Indianapolis","Little Rock",950],
+[1,"Houston","Arlington",830,"Tulsa","Huntsville","Lubbock",1125],
+[1,"Sioux Falls","Waterloo",785,"Kansas City","Indianapolis","Colorado Springs",1220],
+[1,"Lubbock","Amarillo",830,"Little Rock","Houston","El Paso",1103],
+[1,"Fayetteville NC","Winston-Salem",725,"Philadelphia","Lexington","Cape Coral",1040],
+[1,"Corpus Christi","San Antonio",830,"Jackson","Tulsa","El Paso",1185],
+[1,"New Orleans","Mobile",835,"Columbus GA","Dallas","Port St. Lucie",1100],
+[1,"Springfield MO","Tulsa",795,"New Orleans","Omaha","Dallas",1040],
+[1,"Portland","Kennewick",940,"Spokane","Sacramento","Boise",1137],
+[1,"Columbus GA","Chattanooga",720,"Fort Wayne","Durham","Port St. Lucie",984],
+[1,"Austin","Arlington",805,"Wichita","El Paso","Jackson",1074],
+[1,"Madison","Chicago",780,"Knoxville","Tulsa","Toledo",969],
+[1,"Winston-Salem","Knoxville",730,"Lexington","Detroit","Atlanta",936],
+[1,"Pasadena TX","Corpus Christi",815,"Fort Worth","Montgomery","Little Rock",975],
+[1,"Mobile","Jackson",815,"Orlando","Cincinnati","Pasadena TX",1051],
+[1,"Fayetteville NC","Winston-Salem",770,"Jacksonville","Montgomery","Pittsburgh",1058],
+[1,"Austin","Fort Worth",795,"Oklahoma City","Little Rock","El Paso",1010],
+[1,"Columbus GA","Chattanooga",775,"Norfolk","Springfield MO","Port St. Lucie",1130],
+[1,"Norfolk","Wilmington",765,"Rochester","Fort Wayne","Boston",1044],
+[1,"Birmingham","Atlanta",830,"Port St. Lucie","Winston-Salem","Lexington",1058],
+[1,"Indianapolis","Kalamazoo",760,"Omaha","Madison","Detroit",935],
+[1,"Madison","Kalamazoo",805,"Columbus","Huntsville","Des Moines",1040],
+[1,"Portland","Kennewick",945,"Boise","Sacramento","Spokane",1137],
+[1,"Lubbock","Amarillo",810,"San Antonio","Colorado Springs","Tucson",1193],
+[1,"Fort Wayne","Waukegan",740,"Columbus GA","Springfield MO","Durham",1114],
+[1,"Corpus Christi","Pasadena TX",830,"Dallas","El Paso","Mobile",1017],
+[1,"Fayetteville NC","Gastonia",725,"Columbus","Port St. Lucie","Mobile",1130],
+[1,"Columbus","Cleveland",760,"Yonkers","Madison","Durham",1005],
+[1,"St. Louis","Peoria IL",790,"Columbus","Arlington","Lincoln",1010],
+[1,"Rochester","Albany",775,"Fayetteville NC","Boston","Cincinnati",963],
+[1,"Memphis","Jackson",780,"Charlotte","Montgomery","Pasadena TX",1087],
+[1,"Lincoln","Topeka",820,"Amarillo","Shreveport","St. Louis",1100],
+[1,"San Diego","Los Angeles",930,"Reno","Phoenix","Las Vegas",1125],
+[1,"Portland","Pasco",915,"Stockton","Boise","Spokane",1107],
+[1,"Lubbock","Amarillo",790,"Houston","Fort Collins","Albuquerque",1061],
+[1,"Buffalo","Pittsburgh",760,"Durham","Indianapolis","Philadelphia",925],
+[1,"Austin","Dallas",790,"Shreveport","Amarillo","El Paso",989],
+[1,"Lancaster CA","Visalia",910,"Tucson","Oakland","Salt Lake City",1118],
+[1,"Birmingham","Jackson",810,"Baton Rouge","Winston-Salem","Tulsa",1048],
+[1,"Detroit","Columbus",745,"Chattanooga","Raleigh","Boston",1061]];
+function hsMake([,o,cop,t0,x1,x2,x3,best]){return {o,at:o,t0,t:t0,end:t0+14*60,first:true,exits:[x1,x2,x3],cop:{at:cop,t:t0,q:[],pres:[{st:cop,a:t0,b:Infinity}],rode:[]},path:[],pick:null,all:false,over:null,best}}
+function hsNew(){ensureSched();const R=dtSeed("hsu",false),runs=dtShuffle(HS_RUNS.filter(x=>x[0]===0),R).slice(0,1);
+  for(const x of dtShuffle(HS_RUNS.filter(x=>x[0]===1),R))if(runs.length<3&&runs.every(y=>miles(y[1],x[1])>300))runs.push(x);
+  AR.hsu={S:S,runs:runs.map(hsMake),i:0,scores:[]};arShow("hsu")}
+function hsRender(){const z=AR.hsu,S0=z.S,P=$("arPanel"),svg=$("arMap");
+  if(z.i>=3){const tot=dtTotal(z.scores),best=arStore("hsu-best")||0;if(tot>best)arStore("hsu-best",tot);arFit(svg,ML.filter(x=>C[x].hub),1.08);svg.innerHTML=arBase();svg.onclick=null;
+    P.innerHTML=dtEnd("Head Them Off: you run",tot,300,best,`<ol class="arlist">${z.runs.filter(r=>r.over).map((r,i)=>`<li>From ${esc(arShort(r.o))}: ${r.over==="free"?"got away to":r.over==="caught"?"caught in":"ran out of time in"} ${esc(arShort(r.where))} <b>+${z.scores[i]}</b></li>`).join("")}</ol>`,"Run again");
+    $("dtAgain").onclick=hsNew;$("dtHome").onclick=()=>arShow("dethub");return}
+  const r=z.runs[z.i],over=r.over,cop=r.cop,opts=over?[]:hsOpts(S0,r),pk=r.pick!==null&&!over?opts.find(x=>x.c===r.pick)||hsLook(S0,r,r.pick):null;
+  const moving=!over&&cop.t>r.t,coming=!over&&cop.q.length&&NAMES[S0.AS[cop.q[cop.q.length-1].e]]===r.at,eta=coming?S0.ARR[cop.q[cop.q.length-1].e]:0;
+  const names=[r.o,r.at,cop.at,...r.exits,...r.path.flatMap(l=>[NAMES[S0.AS[l.e]]])],k=dtFit(svg,names,1.25,110),nm=dtNamer(k);let ov="";
+  const lbl=(over?nm(r.where,over==="caught"?"Caught in "+arShort(r.where):arShort(r.where),1.1,"b",true):nm(r.at,"You · "+arShort(r.at),1.05,"b",true))+(over==="caught"?"":nm(cop.at,"Detective · "+arShort(cop.at),1,"b",cop.at!==r.at))+r.exits.map(x=>x===r.where||x===cop.at?"":nm(x,arShort(x),1,"b",true)).join("");
+  r.path.forEach(l=>ov+=dtDraw(S0,l,"var(--tb)",4.5*k,"opacity:.9"));if(over)cop.rode.forEach(l=>ov+=dtDraw(S0,l,"var(--bad)",3.5*k,"opacity:.8"));
+  if(pk){const tp=S0.trips[S0.TR[pk.c]];ov+=dtDraw(S0,{t:S0.TR[pk.c],b:pk.c,e:tp.c0+tp.n-1},"var(--tb)",3*k,`stroke-dasharray:${3*k} ${5*k}`);pk.calls.forEach((x,i)=>{const bad=pk.cut>=0&&i>=pk.cut;ov+=`<circle cx="${C[x.st].x}" cy="${C[x.st].y}" r="${4.2*k}" ${bad?"":`data-e="${x.e}"`} style="fill:var(--land);stroke:var(--${bad?"bad":"good"});stroke-width:${2*k}px;cursor:${bad?"default":"pointer"}"></circle>`})}
+  r.exits.forEach(x=>ov+=arDot(x,"aransw",7,k));
+  ov+=`<circle cx="${C[cop.at].x}" cy="${C[cop.at].y}" r="${7*k}" style="fill:var(--bad);stroke:var(--land);stroke-width:${2*k}px"></circle><circle cx="${C[r.at].x}" cy="${C[r.at].y}" r="${6.5*k}" style="fill:var(--tb);stroke:var(--land);stroke-width:${2*k}px"></circle>`+lbl;svg.innerHTML=arBase()+ov;
+  const goal=o=>o.safe.find(x=>r.exits.includes(x.st)),shown=r.all?opts:opts.filter(o=>o.safe.length&&(o.gain>5||goal(o))).sort((a,b)=>(!!goal(b)-!!goal(a))||b.gain-a.gain),seen=new Set(),dup=o=>{const tp=S0.trips[S0.TR[o.c]],q=S0.AS[tp.c0+tp.n-1];return seen.has(q)?false:!!seen.add(q)},list=(shown.length?shown:opts.slice(0,8)).filter(o=>r.all||dup(o)).slice(0,r.all?1e3:6).sort((a,b)=>a.dep-b.dep);
+  const tip=()=>{if(pk){const g=goal(pk);return g?`Get off in <b>${esc(arShort(g.st))}</b> and you're away.`:pk.safe.length?"<b>Get off at a green stop.</b> The detective can be waiting at the red ones.":"This train isn't safe. <b>Go back and pick another.</b>"}
+    return list.some(o=>goal(o))?"One of these trains gets you all the way. <b>Take it.</b>":list.some(o=>o.safe.length)?"<b>Pick a green train.</b> You don't have to stay on it: hop off before the detective can cut you off.":"Nothing looks safe from here. <b>Pick the train you like best</b> and hope."};
+  const next=()=>{z.i++;hsRender();P.scrollTop=0};
+  P.innerHTML=`<div class="arhead"><h2>You're the suspect</h2><span>Run ${z.i+1} of 3 · ${dtTotal(z.scores)} points</span></div>
+    ${over?`<div class="arflash ${over==="free"?"good":"bad"}"><b>${over==="free"?`You got away to ${esc(label(r.where))} at ${dtClk(S0,r.t,r.where)}!`:over==="caught"?`Caught in ${esc(label(r.where))} at ${dtClk(S0,r.t,r.where)}.`:"You ran out of time."}</b> <b>+${z.scores[z.i]}</b><div class="actions"><button class="big" id="hsNext">${z.i<2?"Next run":"See final score"}</button></div></div><p class="hint">Blue is your route. Red is where the detective went.</p>`
+    :`<p class="status">Get to <b>${r.exits.map(x=>esc(arShort(x))).join("</b>, <b>").replace(/, (<b>[^,]*)$/," or $1")}</b> by ${dtClk(S0,r.end,r.o)}. You're in <b>${esc(arShort(r.at))}</b>, and it's <b>${dtClk(S0,r.t,r.at)}</b>.</p>
+    <ul class="dtnews"><li>${coming?`The detective is coming here, and arrives at <b>${dtClk(S0,eta,r.at)}</b>.`:moving?`The detective is on a train to <b>${esc(label(cop.at))}</b>, due at ${dtClk(S0,cop.t,cop.at)}.`:`The detective is in <b>${esc(label(cop.at))}</b>.`}</li></ul>
+    ${dtCoach(tip())}
+    ${pk?`<h3>Get off at</h3><div class="list">${pk.calls.map((x,i)=>{const bad=pk.cut>=0&&i>=pk.cut,late=x.a>r.end,ex=r.exits.includes(x.st);return `<button class="row${bad||late?"":" good"}" data-e="${x.e}"><span><b>${esc(label(x.st))}</b><small>${pk.late?"The detective gets to you before this train leaves":bad?(i===pk.cut?"The detective can be waiting here":"You'd be caught before this"):late?"Too late":ex?"Getaway city!":`${Math.round(hsNear(x.st,r.exits))} miles from a getaway city`}</small></span><span class="r">${dtClk(S0,x.a,x.st)}</span></button>`}).join("")}</div><div class="actions" style="margin-top:10px"><button class="ghost" id="hsBack">Pick another train</button></div>`
+      :`<h3>Trains from ${esc(arShort(r.at))}</h3><div class="list">${list.map(o=>{const tp=S0.trips[S0.TR[o.c]],g=goal(o),far=o.safe.length?o.safe[o.safe.length-1]:null;return `<button class="row${far?" good":""}" data-c="${o.c}"><span><b>To ${esc(arShort(NAMES[S0.AS[tp.c0+tp.n-1]]))}</b><small>${o.late?"The detective gets here first":g?`Safe all the way to ${esc(arShort(g.st))}`:far?(o.cut<0?"Safe the whole way":`Safe as far as ${esc(arShort(far.st))}`):"The detective can be at the first stop"}</small></span><span class="r">${dtClk(S0,o.dep,r.at)}</span></button>`}).join("")||`<p class="hint" style="padding:0 12px">No trains leave here soon.</p>`}</div>
+      <div class="actions" style="margin-top:10px">${list.length<opts.length||r.all?`<button class="ghost sm" id="hsAll">${r.all?"Show the best trains":"Show all trains"}</button>`:""}<button class="ghost sm" id="hsGive">Give yourself up</button></div>`}`}`;
+  const done=()=>{if(r.over)z.scores[z.i]=r.over==="free"?Math.max(60,Math.min(100,100-Math.round(40*(r.t-r.best)/Math.max(1,r.end-r.best)))):0},go=e=>{const c=r.pick;r.pick=null;r.all=false;hsRide(S0,r,c,e);done();hsRender();P.scrollTop=0};
+  P.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{r.pick=+b.dataset.c;hsRender();P.scrollTop=0});P.querySelectorAll("button[data-e]").forEach(b=>b.onclick=()=>go(+b.dataset.e));
+  svg.onclick=e=>{const c=e.target.closest("[data-e]");if(c&&pk)go(+c.dataset.e)};
+  $("hsBack")&&($("hsBack").onclick=()=>{r.pick=null;hsRender()});$("hsAll")&&($("hsAll").onclick=()=>{r.all=!r.all;hsRender()});
+  $("hsGive")&&($("hsGive").onclick=()=>{r.over="caught";r.where=r.at;done();hsRender()});$("hsNext")&&($("hsNext").onclick=next)}
+
 /* ===== Dead Drop: two hidden briefcases, one question a turn, and one lie each ===== */
 const DD_POOL=NAMES.filter(n=>C[n].hub&&(C[n].cc!=="MX"||n==="Monterrey"));
 const DD_LV={easy:{name:"Easy",blurb:"Nobody lies.",lies:0},med:{name:"Medium",blurb:"One lie each.",lies:1},hard:{name:"Hard",blurb:"One lie each, and sharp questions.",lies:1}};
@@ -4699,19 +4896,19 @@ function dtHub(){arFit($("arMap"),ML.filter(x=>C[x].hub),1.08);$("arMap").innerH
   const card=(tag,name,blurb,best,btns)=>`<div class="argame"><span class="mtag">${tag}</span><b>${name}</b><small>${blurb}</small>${best?`<small class="arbest">${best}</small>`:""}<div class="actions">${btns}</div></div>`;
   $("arPanel").innerHTML=`<div class="arhead"><h2>Detective games</h2></div><div class="argames">
     ${card("About 5 minutes","Alibi","Something was stolen, and every suspect has an alibi. Find the suspect who had time to do it.",sc("al"),`<button class="big sm" data-dt="al1">Today's cases</button><button class="ghost sm" data-dt="al">Random</button><button class="ghost sm" data-how="al">How to play</button>`)}
-    ${card("About 5 minutes","Head Them Off","A suspect is on the run. Get to a station before their train does.",sc("hto"),`<button class="big sm" data-dt="hto1">Today's chases</button><button class="ghost sm" data-dt="hto">Random</button><button class="ghost sm" data-how="hto">How to play</button>`)}
+    ${card("About 5 minutes","Head Them Off","A suspect is on the run. Get to a station before their train does. Or be the suspect, and run.",[sc("hto"),arStore("hsu-best")?`as the suspect: ${arStore("hsu-best")}`:""].filter(Boolean).join(" · "),`<button class="big sm" data-dt="hto1">Today's chases</button><button class="ghost sm" data-dt="hto">Random</button><button class="ghost sm" data-dt="run">Be the suspect</button><button class="ghost sm" data-how="hto">How to play</button>`)}
     ${card("One on one","Dead Drop","Guess Who with cities. Find their briefcase before they find yours.",dd?`${dd.w} won of ${dd.p} against the computer`:"",`<select class="dtsel" id="ddLv" aria-label="Difficulty">${Object.entries(DD_LV).map(([q,v])=>`<option value="${q}" ${q===lv?"selected":""}>${v.name}: ${v.blurb}</option>`).join("")}</select><button class="big sm" data-dt="ddc">Play the computer</button><button class="ghost sm" data-dt="ddh">Two players, one device</button><button class="ghost sm" data-how="dd">How to play</button>`)}
     ${card("A longer game","Case File","The full manhunt. Search stations for evidence and name the runner's hideout, then swap roles.","",`<button class="big sm" data-dt="case">Set up a case</button>`)}</div>`;
-  const go={al:()=>alNew(false),al1:()=>alNew(true),hto:()=>htNew(false),hto1:()=>htNew(true),ddc:()=>ddNew({cpu:true,lv:$("ddLv").value}),ddh:()=>ddNew({cpu:false,lv:$("ddLv").value}),
+  const go={al:()=>alNew(false),al1:()=>alNew(true),hto:()=>htNew(false),hto1:()=>htNew(true),run:hsNew,ddc:()=>ddNew({cpu:true,lv:$("ddLv").value}),ddh:()=>ddNew({cpu:false,lv:$("ddLv").value}),
     case:()=>{arToggle(false);if(!G){$("modes").querySelector('[data-m="case"]').click();$("sGo").scrollIntoView({block:"center"})}}};
   $("ddLv").onchange=e=>arStore("dd-lv",e.target.value);
-  $("arPanel").querySelectorAll("[data-dt]").forEach(b=>b.onclick=()=>{const v=b.dataset.dt,k=v.startsWith("al")?"al":v.startsWith("hto")?"hto":v.startsWith("dd")?"dd":null;if(!k||arStore("dt-seen-"+k))return go[v]();const lv=$("ddLv").value;dtIntro(k,v==="ddc"||v==="ddh"?()=>ddNew({cpu:v==="ddc",lv}):go[v])});
+  $("arPanel").querySelectorAll("[data-dt]").forEach(b=>b.onclick=()=>{const v=b.dataset.dt,k=v.startsWith("al")?"al":v.startsWith("hto")?"hto":v.startsWith("dd")?"dd":v==="run"?"hsu":null;if(!k||arStore("dt-seen-"+k))return go[v]();const lv=$("ddLv").value;dtIntro(k,v==="ddc"||v==="ddh"?()=>ddNew({cpu:v==="ddc",lv}):go[v])});
   $("arPanel").querySelectorAll("[data-how]").forEach(b=>b.onclick=()=>{const k=b.dataset.how,lv=$("ddLv").value;dtIntro(k,{al:()=>alNew(false),hto:()=>htNew(false),dd:()=>ddNew({cpu:true,lv})}[k])})}
 {const b=document.createElement("button");b.dataset.v="det";b.setAttribute("aria-pressed","false");b.textContent="Detective";$("topSeg").appendChild(b)}
-{const _sh=arShow;arShow=function(v){if(!DT_VIEWS.has(v))return _sh.apply(this,arguments);AR.view=v;ensureSched();if(v==="al")alRender();else if(v==="hto")htRender();else if(v==="dd")ddRender();else dtHub();$("arPanel").scrollTop=0}}
+{const _sh=arShow;arShow=function(v){if(!DT_VIEWS.has(v))return _sh.apply(this,arguments);AR.view=v;ensureSched();if(v==="al")alRender();else if(v==="hto")htRender();else if(v==="hsu")hsRender();else if(v==="dd")ddRender();else dtHub();$("arPanel").scrollTop=0}}
 {const _ql=arQuitLink;arQuitLink=function(){if(!DT_VIEWS.has(AR.view))return _ql.apply(this,arguments);if(AR.view==="dethub")return;const h=$("arPanel").querySelector(".arhead span");if(!h||h.querySelector(".arquit"))return;
   const b=document.createElement("button");b.className="arquit";b.textContent="Quit";b.onclick=()=>{if(b.dataset.sure)arShow("dethub");else{b.dataset.sure=1;b.textContent="Quit? Tap again"}};h.appendChild(b)}}
-{const w=f=>function(){const r=f.apply(this,arguments);arQuitLink();return r};alRender=w(alRender);htRender=w(htRender);ddRender=w(ddRender)}
+{const w=f=>function(){const r=f.apply(this,arguments);arQuitLink();return r};alRender=w(alRender);htRender=w(htRender);hsRender=w(hsRender);ddRender=w(ddRender)}
 {const _tg=arToggle;arToggle=function(on){_tg.apply(this,arguments);const v=!on?"travel":DT_VIEWS.has(AR.view)?"det":"ar";document.querySelectorAll("#topSeg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===v))}}
 // each tab remembers the game you left open in it
 $("topSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const v=b.dataset.v,isDet=DT_VIEWS.has(AR.view);
