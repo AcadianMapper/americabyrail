@@ -8,7 +8,7 @@ A proposed passenger rail network for the United States, Canada and Mexico, 2027
 | [Map](map/) | The whole network on one map, with timetables, metro diagrams, reach maps and the 30-year build plan |
 | [Wiki](wiki/) | An article for every line, station, state, S-Bahn system and year of the build |
 | [Rail Companion](companion/) | Use the network like a rider: plan trips, live trains, departure boards, posters |
-| [Rail Rush](rush/) | Travel, puzzle and strategy games on the real timetable, including **Case File**, a detective game |
+| [Rail Rush](rush/) | Travel, puzzle and strategy games on the real timetable, including four detective games: **Case File**, **Alibi**, **Head Them Off** and **Dead Drop** |
 | [Rail Builder](builder/) | Draw your own rail system on a blank map, or play the high-speed rail challenge |
 
 ## Running it

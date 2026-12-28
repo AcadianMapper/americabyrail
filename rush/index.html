@@ -2,7 +2,7 @@
 
 <meta charset="utf-8">
 <title>Rail Rush</title>
-<meta name="claude:search" content="Rail Rush is a collection of travel, puzzle and strategy games played on a fictional North American passenger rail network with real-style timetables. Players race, chase, claim states, hide and seek, or play Case File, a detective game where one side hides on the trains and the other searches stations for evidence. Board-game style map with team scoreboards.">
+<meta name="claude:search" content="Rail Rush is a collection of travel, puzzle and strategy games played on a fictional North American passenger rail network with real-style timetables. Players race, chase, claim states, hide and seek, or play Case File, a detective game where one side hides on the trains and the other searches stations for evidence. Three shorter detective games join it: check suspects' alibis against the timetable, head off a fugitive, or find a rival's hidden briefcase. Board-game style map with team scoreboards.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap">
@@ -4443,6 +4443,255 @@ $("howto").innerHTML=Object.entries(MODES).map(([k,m])=>`<button class="ghost sm
 syncSetup();
 
 </script>
+<style>
+@media (max-width:480px){.topseg{display:flex}.topseg button{flex:1 1 auto;padding:9px 8px;font-size:13px;text-align:center}}
+.dtsus{border:2px solid var(--rule);border-left:6px solid var(--tc);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--land)}
+.dtsus.right{border-color:var(--good)}.dtsus.wrong{opacity:.65}
+.dtsus h4{margin:0 0 4px;font:800 16px var(--display);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dtsus h4 small{display:block;font:400 12.5px var(--body);color:var(--muted)}
+.dtleg{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--rule);font-size:14px;line-height:1.35}
+.dtleg small{display:block;color:var(--muted);font-size:12.5px}.dtleg small.ok{color:var(--good);font-weight:600}.dtleg small.no{color:var(--bad);font-weight:600}
+.dtpath{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.dttimes{display:grid;grid-template-columns:auto auto;gap:0 10px;font:600 13px var(--mono);text-align:right}.dttimes i{font:400 11px var(--mono);color:var(--muted);font-style:normal}
+.dtnews{list-style:none;padding:0;margin:8px 0;display:grid;gap:5px}.dtnews li{padding:7px 10px;border-left:4px solid var(--tb);background:var(--land);border-radius:0 6px 6px 0;font-size:13.5px}
+.dttypes{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.dttypes button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.argames>.argame{min-width:0}.dtsel{width:100%;min-width:0;font:600 15px var(--body);padding:9px 10px;border:1px solid var(--rule);border-radius:7px;background:var(--land);color:var(--fg)}
+</style>
+<script>
+/* ===================== Detective games: Alibi, Head Them Off, Dead Drop ===================== */
+// They sit beside Case File under their own tab and share the puzzle page's map and panel.
+const DT_VIEWS=new Set(["dethub","al","hto","dd"]);
+const DT_WHO=["Ruby Vance, jazz singer","Otis Bell, piano tuner","Marlowe Finch, antiques dealer","Dot Kowalski, card dealer","Silas Crane, clockmaker","Inez Duarte, tango teacher","Gus Petrakis, diner owner","Pearl Whitlock, novelist","Hank Boudreaux, riverboat pilot","Lena Sorensen, map collector","Cosmo Reed, stage magician","Maeve O'Dell, reporter","Theo Lambert, chess champion","Birdie Lane, stunt pilot","Rafael Cruz, art restorer","Winnie Cho, violin maker","Ezra Stone, geologist","Colette Marsh, perfumer"];
+const DT_LOOT=["The Golden Spike","The mayor's pocket watch","A priceless violin","The blueprints for a new locomotive","The championship trophy","A suitcase of rare stamps","The museum's meteorite","The secret chili recipe","The station master's keys","A signed first edition"];
+const dtShuffle=(a,R)=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const dtClk=(S0,abs,n)=>fmtClock(S0,abs,IDX[n]);
+const dtSeed=(k,daily)=>rng(daily?hash(k+"|"+arToday()):(Date.now()^Math.floor(Math.random()*1e9))>>>0);
+const dtTotal=a=>a.reduce((x,y)=>x+(y||0),0);
+function dtDaily(k,score,daily){const b=arStore(k+"-best")||0;if(score>b)arStore(k+"-best",score);if(daily){const d=arStore(k+"-daily-"+arToday());if(d===null||score>d)arStore(k+"-daily-"+arToday(),score)}}
+/* fastest trips from one station to everywhere, on a given timetable */
+function dtAll(S0,o,t0,lim){const n=NAMES.length,best=new Float64Array(n).fill(Infinity),inC=new Int32Array(n).fill(-1),tripB=new Int32Array(S0.trips.length).fill(-1),oi=IDX[o];
+  best[oi]=t0;const {ord,DEP,ARR,DS,AS,TR}=S0;let lo=0,hi=ord.length;while(lo<hi){const m=(lo+hi)>>1;if(DEP[ord[m]]<t0)lo=m+1;else hi=m}
+  for(let q=lo;q<ord.length;q++){const c=ord[q],dt=DEP[c];if(dt>lim)break;const t=TR[c];
+    if(tripB[t]<0){const s=DS[c],need=s===oi?t0:best[s]+XFER;if(need>dt)continue;tripB[t]=c}
+    const a=AS[c];if(ARR[c]<best[a]){best[a]=ARR[c];inC[a]=c}}
+  return {best,legsTo(d){const legs=[];let s=d,g=0;while(s!==oi&&g++<40){const c=inC[s];if(c<0)return null;const t=TR[c],b=tripB[t];legs.unshift({t,b,e:c});s=DS[b]}return s===oi&&legs.length?legs:null}}}
+// the map shrinks on a phone, so draw marks and names bigger there; names that would overlap are left out
+const dtFit=(svg,names,pad,min)=>arFit(svg,names,pad,min)*Math.min(2.1,Math.max(1,720/(svg.clientWidth||975)));
+function dtNamer(k){const placed=[],vb=$("arMap").viewBox.baseVal;return (n,txt,sc=1,cls="",must)=>{const c=C[n],fs=11*k*sc,w=txt.length*fs*.56,left=c.x+9*k+w>vb.x+vb.width,b=left?[c.x-9*k-w,c.y-fs*.7,c.x-5*k,c.y+fs*.45]:[c.x+5*k,c.y-fs*.7,c.x+7*k+w,c.y+fs*.45];
+  if(!must&&placed.some(p=>b[0]<p[2]&&b[2]>p[0]&&b[1]<p[3]&&b[3]>p[1]))return "";placed.push(b);const t=arTxt(n,txt,k*sc,cls);return left?t.replace(/ x="[^"]*"/,` x="${c.x-9*k}" text-anchor="end"`):t}}
+const dtStops=(S0,lg)=>{const st=[NAMES[S0.DS[lg.b]]];for(let q=lg.b;q<=lg.e;q++)st.push(NAMES[S0.AS[q]]);return st};
+// the track under a train, including the stations an express skips
+const dtTrack=(S0,lg)=>{const l=dtLine(S0,lg),st=dtStops(S0,lg),out=[st[0]];for(let i=1;i<st.length;i++)out.push(...golfSeg(l,st[i-1],st[i]).slice(1));return out};
+const dtLine=(S0,lg)=>L[S0.trips[lg.t].l];
+const dtDraw=(S0,lg,col,w,extra="")=>`<path class="dtpath" style="stroke:${col};stroke-width:${w}px;${extra}" d="${arLineD(dtTrack(S0,lg),dtLine(S0,lg).tier)}"></path>`;
+const dtEnd=(name,score,max,best,rows,again)=>`<div class="arhead"><h2>${name}</h2><span>Final score</span></div><div class="arbig">${score}<small>out of ${max} · best ${Math.max(best,score)}</small></div>${rows}<div class="actions"><button class="big" id="dtAgain">${again}</button><button class="ghost" id="dtHome">Detective games</button></div>`;
 
+/* ===== Alibi: which suspect could really have made it to the scene and away again? ===== */
+const AL_N=[4,5,6];
+function alCase(R,n,used){const S0=S,pool=ML.filter(x=>C[x].kn&&C[x].pop>=100000),wide=ML.filter(x=>C[x].pop>=30000);
+  for(let g=0;g<60;g++){const X=pool[Math.floor(R()*pool.length)];if(used.includes(X))continue;
+    const T0=startAbs(X)+300+Math.floor(R()*37)*5,near=wide.filter(a=>{const d=miles(a,X);return d>=50&&d<=380});if(near.length<40)continue;
+    const away=dtAll(S0,X,T0+5,T0+9*60),rt=arRoute(X),taken=new Set([X]),out=[];
+    // before: a sighting that leaves just enough time to reach the scene, or not quite enough
+    const before=ok=>{for(let i=0;i<60;i++){const a=near[Math.floor(R()*near.length)];if(taken.has(a)||!rt[a]||rt[a]>4.5)continue;
+        const t=Math.round((T0-rt[a]*60-(ok?30:-12)+(R()-.5)*50)/5)*5;if(T0-t<35)continue;const lg=csa(S0,IDX[a],IDX[X],t,{});if(!lg)continue;const arr=S0.ARR[lg[lg.length-1].e],m=T0-arr;
+        if(ok?m>=5&&m<=45:m<=-8&&m>=-55)return {st:a,t,legs:lg,arr,m}}return null};
+    const after=ok=>{for(let i=0;i<60;i++){const b=near[Math.floor(R()*near.length)],arr=away.best[IDX[b]];if(taken.has(b)||arr===Infinity||arr-T0>5*60||arr-T0<30)continue;
+        const m=ok?4+Math.floor(R()*32):-(9+Math.floor(R()*34)),t=arr+m;if(t-T0<20)continue;return {st:b,t,legs:away.legsTo(IDX[b]),arr,m}}return null};
+    let bad=false;
+    for(let i=0;i<n&&!bad;i++){let s=null;
+      for(let z=0;z<10&&!s;z++){const f=i===0?0:R()<.5?1:2,a=before(f!==1),b=after(f!==2);if(!a||!b||a.st===b.st)continue;
+        if(f){const via=csa(S0,IDX[a.st],IDX[b.st],a.t,{});if(!via||S0.ARR[via[via.length-1].e]>b.t)continue}
+        s={a,b,fail:f}}
+      if(!s){bad=true;break}taken.add(s.a.st);taken.add(s.b.st);out.push(s)}
+    if(bad)continue;
+    const who=dtShuffle(DT_WHO,R);return {X,T0,loot:DT_LOOT[Math.floor(R()*DT_LOOT.length)],sus:dtShuffle(out,R).map((s,i)=>({...s,who:who[i],ca:false,cb:false,out:false})),checks:n+1,used:0,wrong:0,done:false,sel:null}}
+  return null}
+function alNew(daily){ensureSched();const R=dtSeed("al",daily),cases=[],used=[];AL_N.forEach(n=>{const c=alCase(R,n,used);if(c){cases.push(c);used.push(c.X)}});AR.al={S:S,daily,cases,i:0,scores:[]};arShow("al")}
+function alRender(){const z=AR.al,S0=z.S,P=$("arPanel"),svg=$("arMap");
+  if(z.i>=z.cases.length){const tot=dtTotal(z.scores),best=arStore("al-best")||0;dtDaily("al",tot,z.daily);arFit(svg,ML.filter(x=>C[x].hub),1.08);svg.innerHTML=arBase();
+    P.innerHTML=dtEnd("Alibi",tot,z.cases.length*100,best,`<ol class="arlist">${z.cases.map((c,i)=>`<li>${esc(label(c.X))}: ${esc(c.sus.find(s=>!s.fail).who)} <b>+${z.scores[i]}</b></li>`).join("")}</ol>`,"Play again");
+    $("dtAgain").onclick=()=>alNew(false);$("dtHome").onclick=()=>arShow("dethub");return}
+  const c=z.cases[z.i],X=c.X,left=c.checks-c.used,at=t=>dtClk(S0,t,X);
+  const names=[X,...c.sus.flatMap(s=>[s.a.st,s.b.st])],k=dtFit(svg,names,1.25,90),nm=dtNamer(k);let ov="";const sceneTxt=nm(X,arShort(X)+" · "+at(c.T0),1.15,"b",true);
+  c.sus.forEach((s,i)=>{const on=c.sel===i,col=NG_COL[i],dim=(c.sel!==null&&!on)||s.out;
+    if(c.done||s.ca)s.a.legs.forEach(lg=>ov+=dtDraw(S0,lg,col,(on?4:2.6)*k,`opacity:${dim?.2:.85}`));else ov+=`<line x1="${C[s.a.st].x}" y1="${C[s.a.st].y}" x2="${C[X].x}" y2="${C[X].y}" style="stroke:${col};stroke-width:${(on?2.6:1.4)*k}px;stroke-dasharray:${3*k} ${4*k};opacity:${dim?.2:.8}"></line>`;
+    if(c.done||s.cb)s.b.legs.forEach(lg=>ov+=dtDraw(S0,lg,col,(on?4:2.6)*k,`opacity:${dim?.2:.85}`));else ov+=`<line x1="${C[X].x}" y1="${C[X].y}" x2="${C[s.b.st].x}" y2="${C[s.b.st].y}" style="stroke:${col};stroke-width:${(on?2.6:1.4)*k}px;stroke-dasharray:${3*k} ${4*k};opacity:${dim?.2:.8}"></line>`});
+  c.sus.forEach((s,i)=>{const dim=(c.sel!==null&&c.sel!==i)||s.out;[s.a.st,s.b.st].forEach(n=>ov+=`<g data-s="${i}" style="cursor:pointer;opacity:${dim?.35:1}"><circle cx="${C[n].x}" cy="${C[n].y}" r="${7*k}" style="fill:${NG_COL[i]};stroke:var(--land);stroke-width:${1.5*k}px"></circle><text x="${C[n].x}" y="${C[n].y+3.4*k}" text-anchor="middle" style="font:800 ${9.5*k}px var(--display);fill:#fff">${i+1}</text>${c.sel===i||c.sel===null?nm(n,arShort(n)):""}</g>`)});
+  ov+=arDot(X,"argu",7,k)+sceneTxt;svg.innerHTML=arBase()+ov;
+  const leg=(s,i,w)=>{const o=s[w],chk=s["c"+w]||c.done,room=w==="a"?c.T0-o.t:o.t-c.T0,last=o.legs[o.legs.length-1],dep=S0.DEP[o.legs[0].b],ch=o.legs.length-1;
+    return `<div class="dtleg"><span>${w==="a"?"Before":"After"}: seen in <b>${esc(label(o.st))}</b> at <b>${at(o.t)}</b><small>${Math.round(miles(o.st,X))} miles ${w==="a"?"to":"from"} the scene, with ${dur(room)} to do it</small>${chk?`<small class="${o.m>=0?"ok":"no"}">Fastest train ${w==="a"?"there":"away"} leaves ${at(dep)}${ch?`, ${ch} change${ch>1?"s":""}`:""}, and arrives ${at(o.arr)}: ${o.m>=0?"in time":Math.abs(o.m)+" min too late"}</small>`:""}</span>${chk||c.done?"":`<button class="ghost sm" data-chk="${i}${w}" ${left>0&&!s.out?"":"disabled"}>Check</button>`}</div>`};
+  P.innerHTML=`<div class="arhead"><h2>Alibi</h2><span>Case ${z.i+1} of ${z.cases.length} · ${dtTotal(z.scores)} points${z.daily?" · today's":""}</span></div>
+    <p class="status">${esc(c.loot)} vanished from <b>${esc(label(X))}</b> at <b>${at(c.T0)}</b>.</p>
+    ${c.done?`<div class="arflash ${z.scores[z.i]?"good":"bad"}" id="alRes" tabindex="-1"><b>${c.won?"Case closed.":"The thief got away."}</b> It was ${esc(c.sus.find(s=>!s.fail).who)}, the only one with time to get there and away. <b>+${z.scores[z.i]}</b><div class="actions"><button class="big" id="alNext">${z.i<z.cases.length-1?"Next case":"See final score"}</button></div></div>`
+      :`<p class="hint">Only one suspect had time to reach the scene <b>and</b> get to where they were seen next. Judge by the map, or check a trip in the timetable. All times are ${esc(arShort(X))} time.</p>
+    <p class="hint"><b>${left}</b> check${left===1?"":"s"} left, 10 points each. A wrong accusation costs 40${c.wrong?", and you have one accusation left":""}.</p>`}
+    ${c.sus.map((s,i)=>`<div class="dtsus${c.done&&!s.fail?" right":s.out?" wrong":""}" data-s="${i}" style="--tc:${NG_COL[i]}"><h4><span>${i+1}. ${esc(s.who.split(", ")[0])}<small>${esc(s.who.split(", ")[1])}</small></span>${c.done?"":`<button class="big sm" data-acc="${i}" ${s.out?"disabled":""}>${s.out?"Cleared":"Accuse"}</button>`}</h4>${leg(s,i,"a")}${leg(s,i,"b")}</div>`).join("")}`;
+  const sel=i=>{c.sel=c.sel===i?null:i;alRender()};
+  P.querySelectorAll("[data-chk]").forEach(b=>b.onclick=e=>{e.stopPropagation();const v=b.dataset.chk,i=+v.slice(0,-1);if(c.used>=c.checks)return;c.sus[i]["c"+v.slice(-1)]=true;c.used++;c.sel=i;alRender()});
+  P.querySelectorAll("[data-acc]").forEach(b=>b.onclick=e=>{e.stopPropagation();const s=c.sus[+b.dataset.acc];if(s.fail){c.wrong++;s.out=true;c.sel=null}
+    if(!s.fail||c.wrong>=2){c.done=true;c.won=!s.fail;c.sel=c.sus.findIndex(x=>!x.fail);z.scores[z.i]=c.won?Math.max(0,100-10*c.used-40*c.wrong):0}
+    alRender();if(c.done){P.scrollTop=0;$("alRes").focus({preventScroll:true});$("alRes").scrollIntoView({block:"nearest"})}});
+  P.querySelectorAll(".dtsus").forEach(d=>d.onclick=()=>sel(+d.dataset.s));
+  svg.onclick=e=>{const g=e.target.closest("[data-s]");if(g)sel(+g.dataset.s);else if(c.sel!==null){c.sel=null;alRender()}};
+  $("alNext")&&($("alNext").onclick=()=>{z.i++;alRender();P.scrollTop=0})}
+
+/* ===== Head Them Off: get to a platform before the suspect's train does ===== */
+function htWindows(S0,legs){const w=[];legs.forEach((lg,i)=>{for(let q=lg.b;q<=lg.e;q++){const end=q<lg.e?S0.DEP[q+1]:i<legs.length-1?S0.DEP[legs[i+1].b]:S0.ARR[q];w.push({st:NAMES[S0.AS[q]],a:S0.ARR[q],b:end,leg:i})}});return w}
+function htChase(R,idx,used){const S0=S,pool=ML.filter(x=>C[x].kn&&C[x].pop>=150000),mine=ML.filter(x=>C[x].kn&&C[x].pop>=60000),mset=new Set(ML);
+  for(let g=0;g<500;g++){const o=pool[Math.floor(R()*pool.length)],d=pool[Math.floor(R()*pool.length)];if(o===d||used.includes(o))continue;const mi=miles(o,d);if(mi<280||mi>900)continue;
+    const legs=csa(S0,IDX[o],IDX[d],startAbs(o)+60+Math.floor(R()*24)*5,{});if(!legs||legs.length<3||legs.length>5)continue;
+    const t0=S0.DEP[legs[0].b],end=S0.ARR[legs[legs.length-1].e];if(end-t0<210||end-t0>13*60)continue;
+    const w=htWindows(S0,legs);if(!w.every(x=>mset.has(x.st)))continue;
+    for(let h=0;h<14;h++){const near=w[Math.floor(R()*w.length)].st,c=mine[Math.floor(R()*mine.length)];if(c===o||w.some(x=>x.st===c))continue;const dd=miles(c,near);if(dd<50||dd>260)continue;
+      const all=dtAll(S0,c,t0,end);let par=Infinity,pl=0;w.forEach(x=>{const b=all.best[IDX[x.st]];if(b<=x.b&&Math.max(b,x.a)<par){par=Math.max(b,x.a);pl=x.leg}});
+      const f=(par-t0)/(end-t0);if(!(f>=.25&&f<=.75)||(idx>0&&pl<1))continue;
+      const parSt=w.find(x=>all.best[IDX[x.st]]<=x.b&&Math.max(all.best[IDX[x.st]],x.a)===par).st;
+      return {who:DT_WHO[Math.floor(R()*DT_WHO.length)],o,d,legs,w,t0,end,start:c,at:c,t:t0,par,parSt,sel:null,news:[],path:[],over:null}}}
+  return null}
+const htKnown=(S0,h)=>h.legs.filter((_,i)=>i===0||S0.ARR[h.legs[i-1].e]<=h.t).length;
+function htNew(daily){ensureSched();const R=dtSeed("hto",daily),ch=[],used=[];for(let i=0;i<3;i++){const c=htChase(R,i,used);if(c){ch.push(c);used.push(c.o)}}AR.hto={S:S,daily,ch,i:0,scores:[]};arShow("hto")}
+function htNote(h,t,txt){h.news.unshift({t,txt})}
+function htFinish(z,h,caught,t,st){h.t=t;h.over=caught?"caught":"away";h.where=st;z.scores[z.i]=caught?Math.min(100,100-Math.round(80*Math.max(0,t-h.par)/Math.max(1,h.end-h.par))):0}
+function htReport(S0,h,k0){const k=htKnown(S0,h);for(let i=k0;i<k;i++){const p=h.legs[i-1],lg=h.legs[i],st=NAMES[S0.AS[p.e]];htNote(h,S0.ARR[p.e],`They changed trains in <b>${esc(label(st))}</b> at ${dtClk(S0,S0.ARR[p.e],st)}.`)}return k>k0}
+function htGo(st){const z=AR.hto,S0=z.S,h=z.ch[z.i],legs=dtAll(S0,h.at,h.t,h.t+20*60).legsTo(IDX[st]);if(!legs||h.over)return;
+  for(let i=0;i<legs.length;i++){const lg=legs[i],k0=htKnown(S0,h),arr=S0.ARR[lg.e],to=NAMES[S0.AS[lg.e]],dep=S0.DEP[lg.b];
+    // still on this platform until the train leaves, or sharing a train with them
+    const here=h.w.find(x=>x.st===h.at&&x.a<=dep&&x.b>=h.t);if(here)return htFinish(z,h,true,Math.max(here.a,h.t),h.at),htRender();
+    const ride=h.legs.find(x=>x.t===lg.t&&x.b<=lg.e&&x.e>=lg.b);if(ride){h.path.push(lg);return htFinish(z,h,true,S0.DEP[Math.max(ride.b,lg.b)],NAMES[S0.DS[Math.max(ride.b,lg.b)]]),htRender()}
+    if(arr>h.end){h.path.push(lg);return htFinish(z,h,false,h.end,h.d),htRender()}
+    h.path.push(lg);h.at=to;h.t=arr;const w=h.w.find(x=>x.st===to&&x.a<=arr&&x.b>=arr),fresh=htReport(S0,h,k0);
+    if(w)return htFinish(z,h,true,arr,to),htRender();
+    if(arr>=h.end)return htFinish(z,h,false,h.end,h.d),htRender();
+    if(fresh&&i<legs.length-1){htNote(h,arr,`You stopped in <b>${esc(label(to))}</b> with fresh news. Keep going, or change your plan.`);break}}
+  h.sel=null;htRender()}
+function htWait(){const z=AR.hto,S0=z.S,h=z.ch[z.i],k0=htKnown(S0,h);if(h.over)return;const w=h.w.filter(x=>x.st===h.at&&x.b>=h.t).sort((a,b)=>a.a-b.a)[0],news=S0.ARR[h.legs[k0-1].e];
+  if(w&&w.a<=news)htFinish(z,h,true,Math.max(h.t,w.a),h.at);
+  else if(k0===h.legs.length)htFinish(z,h,false,h.end,h.d);
+  else{h.t=news;htReport(S0,h,k0)}h.sel=null;htRender()}
+function htRender(){const z=AR.hto,S0=z.S,P=$("arPanel"),svg=$("arMap");
+  if(z.i>=z.ch.length){const tot=dtTotal(z.scores),best=arStore("hto-best")||0;dtDaily("hto",tot,z.daily);arFit(svg,ML.filter(x=>C[x].hub),1.08);svg.innerHTML=arBase();
+    P.innerHTML=dtEnd("Head Them Off",tot,z.ch.length*100,best,`<ol class="arlist">${z.ch.map((h,i)=>`<li>${esc(arShort(h.o))} to ${esc(arShort(h.d))}: ${h.over==="caught"?"caught in "+esc(arShort(h.where)):"got away"} <b>+${z.scores[i]}</b></li>`).join("")}</ol>`,"Play again");
+    $("dtAgain").onclick=()=>htNew(false);$("dtHome").onclick=()=>arShow("dethub");return}
+  const h=z.ch[z.i],kn=h.over?h.legs.length:htKnown(S0,h),cur=h.legs[kn-1],tp=S0.trips[cur.t],l=dtLine(S0,cur),name=h.who.split(", ")[0];
+  const calls=[];if(!h.over)for(let q=cur.b;q<tp.c0+tp.n;q++)if((q<tp.c0+tp.n-1?S0.DEP[q+1]:S0.ARR[q])>=h.t)calls.push({st:NAMES[S0.AS[q]],a:S0.ARR[q],b:q<tp.c0+tp.n-1?S0.DEP[q+1]:S0.ARR[q]});
+  const me=h.over?null:dtAll(S0,h.at,h.t,h.t+16*60),mine=n=>n===h.at?h.t:me.best[IDX[n]];
+  const names=[h.o,h.d,h.start,h.at,...(h.sel?[h.sel]:[]),...(h.over?h.w.map(x=>x.st):calls.map(x=>x.st))],k=dtFit(svg,names,1.25,110),nm=dtNamer(k);let ov="";
+  const lblYou=h.over==="caught"?nm(h.where,"Caught in "+arShort(h.where),1.15,"b",true):nm(h.at,"You · "+arShort(h.at),1,"b",true),lblEnd=h.where===h.d?"":nm(h.d,"Heading for "+arShort(h.d),1,"b",true),lblSel=h.sel&&h.sel!==h.at&&h.sel!==h.d?nm(h.sel,arShort(h.sel),1,"b",true):"";
+  h.legs.slice(0,kn).forEach((lg,i)=>{const full=h.over||i<kn-1?lg:{t:cur.t,b:cur.b,e:tp.c0+tp.n-1};ov+=dtDraw(S0,full,"var(--ta)",4.5*k,h.over||i<kn-1?"opacity:.9":`stroke-dasharray:${7*k} ${5*k}`)});
+  h.path.forEach(lg=>ov+=dtDraw(S0,lg,"var(--tb)",4*k,"opacity:.85"));
+  if(h.sel&&me){const lg=me.legsTo(IDX[h.sel]);lg&&lg.forEach(x=>ov+=dtDraw(S0,x,"var(--tb)",3*k,`stroke-dasharray:${2*k} ${5*k}`))}
+  calls.forEach(x=>ov+=arDot(x.st,"arstop",3.6,k));
+  calls.forEach(x=>{if(x.st!==h.d&&x.st!==h.at&&x.st!==h.sel)ov+=nm(x.st,arShort(x.st),.9)});
+  ov+=arDot(h.o,"artee",4.5,k)+nm(h.o,arShort(h.o))+arDot(h.d,"aransw",6.5,k)+lblEnd+`<circle cx="${C[h.at].x}" cy="${C[h.at].y}" r="${7*k}" style="fill:var(--tb);stroke:var(--land);stroke-width:${2*k}px"></circle>`+(h.over==="caught"?arDot(h.where,"argu",7,k):"")+lblYou+lblSel;svg.innerHTML=arBase()+ov;
+  const cell=n=>{const m=mine(n);return m===Infinity?"no train":m<=h.t?"here":dtClk(S0,m,n)};
+  let selBox="";if(h.sel&&!h.over){const n=h.sel,lg=me.legsTo(IDX[n]),c=calls.find(x=>x.st===n),m=mine(n);
+    selBox=`<div class="plan"><b>${esc(label(n))}</b>${n===h.at?"<small>You're already here.</small>":lg?`<small>You'd arrive at ${dtClk(S0,m,n)}, ${lg.length>1?`${lg.length-1} change${lg.length>2?"s":""}`:"direct"}.</small>${c?`<small${m>c.b?' class="warn"':""}>Their train ${m>c.b?"will have left by then":"calls at "+dtClk(S0,c.a,n)}.</small>`:""}<div class="actions"><button class="big sm" id="htGo">Go to ${esc(arShort(n))}</button></div>`:"<small>No train gets you there today.</small>"}</div>`}
+  P.innerHTML=`<div class="arhead"><h2>Head Them Off</h2><span>Chase ${z.i+1} of ${z.ch.length} · ${dtTotal(z.scores)} points${z.daily?" · today's":""}</span></div>
+    ${h.over?`<div class="arflash ${h.over==="caught"?"good":"bad"}"><b>${h.over==="caught"?`Caught in ${esc(label(h.where))} at ${dtClk(S0,h.t,h.where)}.`:`${esc(name)} got away in ${esc(label(h.d))}.`}</b> The earliest anyone could have caught them was ${dtClk(S0,h.par,h.parSt)} in ${esc(label(h.parSt))}. <b>+${z.scores[z.i]}</b><div class="actions"><button class="big" id="htNext">${z.i<z.ch.length-1?"Next chase":"See final score"}</button></div></div>
+      <h3>Their route</h3><ol class="arlist">${h.legs.map(lg=>`<li>${dtClk(S0,S0.DEP[lg.b],NAMES[S0.DS[lg.b]])} ${esc(dtLine(S0,lg).name)} from ${esc(arShort(NAMES[S0.DS[lg.b]]))} to ${esc(arShort(NAMES[S0.AS[lg.e]]))}, arriving ${dtClk(S0,S0.ARR[lg.e],NAMES[S0.AS[lg.e]])}</li>`).join("")}</ol>`
+    :`<p class="status">${esc(name)} is running for <b>${esc(label(h.d))}</b> by the fastest trains there are. Be on a platform when they come through.</p>
+    <p class="arrule">You're in <b>${esc(label(h.at))}</b> at <b>${dtClk(S0,h.t,h.at)}</b>. They're on the <b>${esc(l.name)}</b>. They boarded in ${esc(arShort(NAMES[S0.DS[cur.b]]))} at ${dtClk(S0,S0.DEP[cur.b],NAMES[S0.DS[cur.b]])}.</p>
+    ${selBox}
+    <h3>Where that train stops</h3><p class="hint">They may get off at any of these to change trains. Tap any station on the map to plan further ahead.</p>
+    <div class="list">${calls.map(x=>`<button class="row" data-n="${esc(x.st)}"><span><b>${esc(label(x.st))}</b><small>${mine(x.st)<=x.b?"You can beat them there":"You'd be too late"}</small></span><span class="dttimes"><i>them</i><span>${dtClk(S0,x.a,x.st)}</span><i>you</i><span>${cell(x.st)}</span></span></button>`).join("")}</div>
+    <div class="actions" style="margin-top:10px"><button class="ghost" id="htWait">Wait here for them, or for news</button></div>
+    ${h.news.length?`<h3>News</h3><ul class="dtnews">${h.news.map(x=>`<li>${x.txt}</li>`).join("")}</ul>`:""}`}`;
+  const pick=n=>{h.sel=n;htRender();P.scrollTop=0};
+  P.querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>pick(b.dataset.n));
+  svg.onclick=e=>{if(h.over)return;const p=arPt(svg,e),pool=ML.filter(n=>C[n].pop>=20000||C[n].kn||calls.some(x=>x.st===n));pick(arNearest(p.x,p.y,pool))};
+  $("htGo")&&($("htGo").onclick=()=>{htGo(h.sel);P.scrollTop=0});$("htWait")&&($("htWait").onclick=()=>{htWait();P.scrollTop=0});
+  $("htNext")&&($("htNext").onclick=()=>{z.i++;htRender();P.scrollTop=0})}
+
+/* ===== Dead Drop: two hidden briefcases, one question a turn, and one lie each ===== */
+const DD_POOL=NAMES.filter(n=>C[n].hub&&(C[n].cc!=="MX"||n==="Monterrey"));
+const DD_LV={easy:{name:"Easy",blurb:"Nobody lies.",lies:0},med:{name:"Medium",blurb:"One lie each.",lies:1},hard:{name:"Hard",blurb:"One lie each, and sharp questions.",lies:1}};
+const DD_Q={
+  near:{lbl:"Within 6 hours",txt:n=>`within 6 hours of ${n} by train`,f:(x,r)=>x===r||arRoute(r)[x]<=6},
+  line:{lbl:"Same line",txt:n=>`on the same line as ${n}`,f:(x,r)=>x===r||LINES_AT[r].some(i=>L[i].s.includes(x))},
+  north:{lbl:"Further north",txt:n=>`further north than ${n}`,f:(x,r)=>C[x].lat>C[r].lat},
+  east:{lbl:"Further east",txt:n=>`further east than ${n}`,f:(x,r)=>C[x].lon>C[r].lon},
+  big:{lbl:"Bigger city",txt:n=>`in a bigger city than ${n}`,f:(x,r)=>C[x].pop>C[r].pop}};
+const ddAns=(q,x)=>DD_Q[q.k].f(x,q.s),ddTxt=q=>DD_Q[q.k].txt(arShort(q.s)),ddYN=v=>v?"yes":"no";
+function ddLeft(d,i){const lies=DD_LV[d.lv].lies,fit=[],maybe=[];for(const n of DD_POOL){let bad=0,gone=false;for(const m of d.log[i]){if(m.open){if(m.open===n)gone=true}else if(m.ans!==undefined&&ddAns(m,n)!==m.ans)bad++}if(gone||bad>lies)continue;(bad?maybe:fit).push(n)}return {fit,maybe}}
+function ddNew(opt){ensureSched();const prev=AR.dd;AR.dd={cpu:opt.cpu,lv:opt.lv,names:opt.cpu?["You","The computer"]:["Player one","Player two"],first:opt.first||0,turn:0,phase:"hide",who:0,hide:[null,null],log:[[],[]],lied:[false,false],sel:null,type:"near",note:"",pass:false};
+  if(opt.cpu)AR.dd.hide[1]=DD_POOL[Math.floor(Math.random()*DD_POOL.length)];arShow("dd")}
+function ddCpu(d){const {fit,maybe}=ddLeft(d,1),W=[...fit.map(n=>[n,1]),...maybe.map(n=>[n,.2])],tot=W.reduce((a,x)=>a+x[1],0),top=W[0];
+  if(top&&top[1]/tot>=(d.lv==="hard"?.4:.5))return {open:top[0]};
+  const all=[];for(const k in DD_Q)for(const s of DD_POOL){if(d.log[1].some(m=>m.k===k&&m.s===s))continue;const y=W.reduce((a,x)=>a+(ddAns({k,s},x[0])?x[1]:0),0)/tot;all.push({k,s,v:Math.abs(y-.5)})}
+  const pick=d.lv==="hard"?all:Array.from({length:d.lv==="med"?7:3},()=>all[Math.floor(Math.random()*all.length)]);pick.sort((a,b)=>a.v-b.v);return {k:pick[0].k,s:pick[0].s}}
+function ddOpen(d,i,n){d.log[i].push({open:n});if(n===d.hide[1-i]){d.phase="over";d.win=i;if(d.cpu){const s=arStore("dd-stats")||{p:0,w:0};s.p++;if(i===0)s.w++;arStore("dd-stats",s)}return true}return false}
+function ddCpuTurn(d){const m=ddCpu(d);if(m.open){if(!ddOpen(d,1,m.open))d.note+=`<br>The computer opened a locker in <b>${esc(arShort(m.open))}</b>. Empty.`;return}
+  d.log[1].push(m);d.phase="answer";d.who=0}
+function ddAsk(d,m){d.sel=null;d.note="";
+  if(m.open){if(ddOpen(d,d.who,m.open))return;d.note=`The locker in <b>${esc(label(m.open))}</b> is empty.`;if(d.cpu)ddCpuTurn(d);else{d.phase="empty"}return}
+  d.log[d.who].push(m);
+  if(d.cpu){const tru=ddAns(m,d.hide[1]);let say=tru;if(DD_LV[d.lv].lies&&!d.lied[1]){const l=ddLeft({...d,log:[[...d.log[0].slice(0,-1),{...m,ans:tru}],[]]},0).fit.length,b=ddLeft({...d,log:[d.log[0].slice(0,-1),[]]},0).fit.length;if(Math.random()<(l<b*.45?.4:.12)){say=!tru;d.lied[1]=true;m.lie=true}}
+    m.ans=say;d.note=`Is it ${esc(ddTxt(m))}? The computer says <b>${ddYN(say)}</b>.`;ddCpuTurn(d)}
+  else{d.who=1-d.who;d.phase="answer";d.pass=true}}
+function ddReply(d,lie){const m=d.log[1-d.who][d.log[1-d.who].length-1],tru=ddAns(m,d.hide[d.who]);m.ans=lie?!tru:tru;if(lie){m.lie=true;d.lied[d.who]=true}d.phase="ask";d.note="";
+  if(!d.cpu){const mine=d.log[d.who][d.log[d.who].length-1];if(mine&&!mine.open)d.note=`You asked if it was ${esc(ddTxt(mine))}. ${esc(d.names[1-d.who])} said <b>${ddYN(mine.ans)}</b>.`}}
+function ddRender(){const d=AR.dd,P=$("arPanel"),svg=$("arMap"),k=dtFit(svg,DD_POOL,1.12),nm=dtNamer(k),me=d.who,opp=1-me,lies=DD_LV[d.lv].lies,head=s=>`<div class="arhead"><h2>Dead Drop</h2><span>${d.cpu?DD_LV[d.lv].name:esc(d.names[me])}${s||""}</span></div>`;
+  svg.onclick=null;
+  if(d.pass){svg.innerHTML=arBase();P.innerHTML=head()+`<p class="status">Pass the device to ${esc(d.names[me])}.</p><p class="hint">${esc(d.names[opp])}, look away.</p><div class="actions"><button class="big" id="ddPass">I'm ${esc(d.names[me])}</button></div>`;$("ddPass").onclick=()=>{d.pass=false;ddRender()};return}
+  const left=ddLeft(d,me),inF=new Set(left.fit),inM=new Set(left.maybe),over=d.phase==="over",asking=d.phase==="ask";let ov="";
+  if(d.sel)nm(d.sel,arShort(d.sel),1,"b",true);
+  DD_POOL.slice().sort((a,b)=>inF.has(b)-inF.has(a)||C[b].pop-C[a].pop).forEach(n=>{const f=d.phase==="hide"||inF.has(n),m=inM.has(n),q=asking&&d.sel&&d.type!=="open"&&(f||m)?ddAns({k:d.type,s:d.sel},n):null,col=q===null?"var(--fg)":q?"var(--ta)":"var(--tb)";
+    ov+=`<circle cx="${C[n].x}" cy="${C[n].y}" r="${(f?5.5:m?5:2.5)*k}" style="fill:${f?col:m?"var(--land)":"var(--muted)"};stroke:${f?"var(--land)":m?col:"none"};stroke-width:${1.8*k}px;opacity:${f||m?1:.5}"></circle>`+(n===d.sel?arTxt(n,arShort(n),k,"b"):f||m?nm(n,arShort(n),f?1:.88,f?"b":""):"")});
+  const ring=(n,c,t,low)=>`<circle cx="${C[n].x}" cy="${C[n].y}" r="${10*k}" style="fill:none;stroke:${c};stroke-width:${3*k}px"></circle>${t?`<text x="${C[n].x}" y="${C[n].y+(low?21:-13)*k}" text-anchor="middle" class="arlbl b" style="font-size:${11.5*k}px;stroke-width:${3*k}px">${esc(t)}</text>`:""}`;
+  if(d.sel)ov+=ring(d.sel,"var(--fg)");
+  if(over){ov+=ring(d.hide[0],"var(--tb)",d.cpu?"Yours":d.names[0]);ov+=ring(d.hide[1],"var(--ta)",d.cpu?"The computer's":d.names[1],true)}
+  else if(d.hide[me])ov+=ring(d.hide[me],"var(--good)","Yours");
+  svg.innerHTML=arBase()+ov;
+  const hist=(i,t)=>d.log[i].length?`<h3>${t}</h3><ul class="dtnews">${d.log[i].slice().reverse().map(m=>`<li>${m.open?`Opened a locker in <b>${esc(arShort(m.open))}</b>: ${over&&d.win===i&&m.open===d.hide[1-i]?"found it":"empty"}`:`${esc(ddTxt(m)[0].toUpperCase()+ddTxt(m).slice(1))}? <b>${m.ans===undefined?"…":ddYN(m.ans)}</b>${m.lie&&(over||i!==me)?" (a lie)":""}`}</li>`).join("")}</ul>`:"";
+  const optList=`<select class="dtsel" id="ddSt" aria-label="Station"><option value="">Tap the map or pick a station</option>${DD_POOL.slice().sort((a,b)=>arShort(a)<arShort(b)?-1:1).map(n=>`<option value="${esc(n)}" ${d.sel===n?"selected":""}>${esc(label(n))}</option>`).join("")}</select>`;
+  const counts=`<b>${left.fit.length}</b> station${left.fit.length===1?" fits":"s fit"} every answer${lies&&left.maybe.length?`, and <b>${left.maybe.length}</b> more (hollow dots) only if one answer was a lie`:""}.`;
+  if(d.phase==="hide"){P.innerHTML=head()+`<p class="status">${d.cpu?"":esc(d.names[me])+", "}${d.cpu?"P":"p"}ick a station for your briefcase.</p><p class="hint">Then take turns. Each turn, ask one yes or no question about the other briefcase, or open a locker. Whoever opens the right locker first wins.${lies?" Each side may lie once in the whole game, so one answer can't be trusted.":""}</p>${optList}<div class="actions" style="margin-top:10px"><button class="big" id="ddHide" ${d.sel?"":"disabled"}>${d.sel?"Hide it in "+esc(arShort(d.sel)):"Hide it"}</button></div>`}
+  else if(d.phase==="answer"){const m=d.log[opp][d.log[opp].length-1],tru=ddAns(m,d.hide[me]),n=ddLeft(d,opp),can=lies&&!d.lied[me];
+    P.innerHTML=head()+(d.note?`<p class="arres">${d.note}</p>`:"")+`<p class="status">${esc(d.names[opp])} ${d.cpu?"asks":"asked"}: is your briefcase ${esc(ddTxt(m))}?</p><p class="hint">Yours is in ${esc(label(d.hide[me]))}, so the true answer is ${ddYN(tru)}. ${n.fit.length+n.maybe.length} stations are still possible for them.</p><div class="actions"><button class="big" id="ddTrue">Say ${ddYN(tru)}</button>${lies?`<button class="ghost" id="ddLie" ${can?"":"disabled"}>${can?`Lie and say ${ddYN(!tru)}`:"You've used your lie"}</button>`:""}</div>`+hist(opp,"What they've asked")}
+  else if(d.phase==="empty"){P.innerHTML=head()+`<p class="arres">${d.note}</p><div class="actions"><button class="big" id="ddDone">End turn</button></div>`}
+  else if(over){P.innerHTML=head()+`<div class="arflash ${d.cpu&&d.win===1?"bad":"good"}"><b>${d.cpu?(d.win===0?"You found it!":"The computer found yours."):esc(d.names[d.win])+" wins!"}</b> ${d.cpu?`The computer's briefcase was in ${esc(label(d.hide[1]))}.`:`The briefcase was in ${esc(label(d.hide[1-d.win]))}.`}<div class="actions"><button class="big" id="dtAgain">Play again</button><button class="ghost" id="dtHome">Detective games</button></div></div>`+hist(0,d.cpu?"Your turns":d.names[0])+hist(1,d.names[1])}
+  else{const op=d.type==="open";P.innerHTML=head(` · turn ${d.log[me].length+1}`)+(d.note?`<p class="arres">${d.note.replace(/^<br>/,"")}</p>`:"")+`<p class="status">${op?"Open which locker?":"Is their briefcase…"}</p>
+    <div class="dttypes">${Object.entries(DD_Q).map(([q,v])=>`<button class="ghost sm" data-q="${q}" aria-pressed="${d.type===q}">${v.lbl}</button>`).join("")}<button class="ghost sm" data-q="open" aria-pressed="${op}">Open a locker</button></div>${optList}
+    ${d.sel&&!op?`<p class="hint">Orange stations would answer yes, blue ones no.</p>`:""}
+    <div class="actions" style="margin-top:10px"><button class="big" id="ddAskB" ${d.sel?"":"disabled"}>${!d.sel?(op?"Open it":"Ask"):op?"Open the locker in "+esc(arShort(d.sel)):"Ask: "+esc(ddTxt({k:d.type,s:d.sel}))+"?"}</button></div>
+    <p class="hint">${counts}</p>`+hist(me,"What you know")}
+  const on=(id,f)=>{const b=$(id);if(b)b.onclick=()=>{f();ddRender();P.scrollTop=0}};
+  P.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>{d.type=b.dataset.q;ddRender()});
+  if($("ddSt"))$("ddSt").onchange=e=>{d.sel=e.target.value||null;ddRender()};
+  if(asking||d.phase==="hide")svg.onclick=e=>{const p=arPt(svg,e);d.sel=arNearest(p.x,p.y,DD_POOL);ddRender()};
+  on("ddHide",()=>{d.hide[me]=d.sel;d.sel=null;if(!d.cpu&&me===0){d.who=1;d.pass=true}else if(d.cpu){d.phase="ask";if(d.first===1)ddCpuTurn(d)}else{d.phase="ask";d.who=d.first;d.pass=d.first===0}});
+  on("ddAskB",()=>{const n=d.sel,t=d.type;ddAsk(d,t==="open"?{open:n}:{k:t,s:n});d.type="near"});
+  on("ddTrue",()=>ddReply(d,false));on("ddLie",()=>ddReply(d,true));on("ddDone",()=>{d.who=opp;d.phase="ask";d.pass=true;d.note=`${esc(d.names[me])} opened a locker in <b>${esc(arShort(d.log[me][d.log[me].length-1].open))}</b>. Empty.`});
+  $("dtAgain")&&($("dtAgain").onclick=()=>ddNew({cpu:d.cpu,lv:d.lv,first:1-d.first}));$("dtHome")&&($("dtHome").onclick=()=>arShow("dethub"))}
+
+/* ===== the Detective tab ===== */
+function dtHub(){arFit($("arMap"),ML.filter(x=>C[x].hub),1.08);$("arMap").innerHTML=arBase();$("arMap").onclick=null;
+  const td=arToday(),sc=k=>{const b=arStore(k+"-best"),d=arStore(k+"-daily-"+td);return [b?`Best ${b} of 300`:"",d!==null?`today: ${d}`:""].filter(Boolean).join(" · ")},dd=arStore("dd-stats"),lv=arStore("dd-lv")||"med";
+  const card=(tag,name,blurb,best,btns)=>`<div class="argame"><span class="mtag">${tag}</span><b>${name}</b><small>${blurb}</small>${best?`<small class="arbest">${best}</small>`:""}<div class="actions">${btns}</div></div>`;
+  $("arPanel").innerHTML=`<div class="arhead"><h2>Detective games</h2></div><div class="argames">
+    ${card("About 5 minutes","Alibi","Something was stolen, and every suspect has an alibi. Work out who had time to be there.",sc("al"),`<button class="big sm" data-dt="al1">Today's cases</button><button class="ghost sm" data-dt="al">Random</button>`)}
+    ${card("About 5 minutes","Head Them Off","A suspect is on the run. Work out where they'll change trains, and be on the platform first.",sc("hto"),`<button class="big sm" data-dt="hto1">Today's chases</button><button class="ghost sm" data-dt="hto">Random</button>`)}
+    ${card("One on one","Dead Drop","You each hide a briefcase. Ask questions to find theirs, but watch out: each side can lie once.",dd?`${dd.w} won of ${dd.p} against the computer`:"",`<select class="dtsel" id="ddLv" aria-label="Difficulty">${Object.entries(DD_LV).map(([q,v])=>`<option value="${q}" ${q===lv?"selected":""}>${v.name}: ${v.blurb}</option>`).join("")}</select><button class="big sm" data-dt="ddc">Play the computer</button><button class="ghost sm" data-dt="ddh">Two players, one device</button>`)}
+    ${card("A longer game","Case File","The full manhunt. Search stations for evidence and name the runner's hideout, then swap roles.","",`<button class="big sm" data-dt="case">Set up a case</button>`)}</div>`;
+  const go={al:()=>alNew(false),al1:()=>alNew(true),hto:()=>htNew(false),hto1:()=>htNew(true),ddc:()=>ddNew({cpu:true,lv:$("ddLv").value}),ddh:()=>ddNew({cpu:false,lv:$("ddLv").value}),
+    case:()=>{arToggle(false);if(!G){$("modes").querySelector('[data-m="case"]').click();$("sGo").scrollIntoView({block:"center"})}}};
+  $("ddLv").onchange=e=>arStore("dd-lv",e.target.value);
+  $("arPanel").querySelectorAll("[data-dt]").forEach(b=>b.onclick=()=>go[b.dataset.dt]())}
+{const b=document.createElement("button");b.dataset.v="det";b.setAttribute("aria-pressed","false");b.textContent="Detective";$("topSeg").appendChild(b)}
+{const _sh=arShow;arShow=function(v){if(!DT_VIEWS.has(v))return _sh.apply(this,arguments);AR.view=v;ensureSched();if(v==="al")alRender();else if(v==="hto")htRender();else if(v==="dd")ddRender();else dtHub();$("arPanel").scrollTop=0}}
+{const _ql=arQuitLink;arQuitLink=function(){if(!DT_VIEWS.has(AR.view))return _ql.apply(this,arguments);if(AR.view==="dethub")return;const h=$("arPanel").querySelector(".arhead span");if(!h||h.querySelector(".arquit"))return;
+  const b=document.createElement("button");b.className="arquit";b.textContent="Quit";b.onclick=()=>{if(b.dataset.sure)arShow("dethub");else{b.dataset.sure=1;b.textContent="Quit? Tap again"}};h.appendChild(b)}}
+{const w=f=>function(){const r=f.apply(this,arguments);arQuitLink();return r};alRender=w(alRender);htRender=w(htRender);ddRender=w(ddRender)}
+{const _tg=arToggle;arToggle=function(on){_tg.apply(this,arguments);const v=!on?"travel":DT_VIEWS.has(AR.view)?"det":"ar";document.querySelectorAll("#topSeg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===v))}}
+// each tab remembers the game you left open in it
+$("topSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const v=b.dataset.v,isDet=DT_VIEWS.has(AR.view);
+  if(v==="det"){e.stopImmediatePropagation();if(!isDet){AR.arView=AR.view;AR.view=AR.detView||"dethub"}else if(window.AR_ON)AR.view="dethub";arToggle(true)}
+  else if(v==="ar"&&isDet){AR.detView=AR.view;AR.view=AR.arView||"hub"}},true);
+// today's scores join the shared leaderboard
+Object.assign(LB_GAMES,{al:{name:"Alibi",hi:true},hto:{name:"Head Them Off",hi:true}});
+{const _st=arStore;arStore=(k,v)=>{const r=_st(k,v);if(v!==undefined){const m=/^(al|hto)-daily-(\d{4}-\d{2}-\d{2})$/.exec(k);if(m)lbPost(m[1],m[2],v)}return r}}
+{const s=document.querySelector(".top .sub");if(s)s.textContent=s.textContent.replace("twelve puzzle and strategy games","twelve puzzle and strategy games, three detective games")}
+</script>
 
 </body></html>
